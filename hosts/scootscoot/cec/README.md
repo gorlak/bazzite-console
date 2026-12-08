@@ -6,6 +6,23 @@ It runs as your user and uses sudo where needed.
 Goal: behave like a game console. PC wakes/boots → TV and receiver turn on and the
 receiver switches to the PC. PC sleeps/powers off → TV and receiver go to standby.
 
+Rows from [`BEHAVIOR.md`](../../../BEHAVIOR.md), as of 2026-12-08:
+
+| Row | Status | How |
+|---|---|---|
+| P1 boot | verified | `cec-power-boot` → `cec-power on` |
+| P2 resume | verified | `cec-power-resume` → `cec-power on` |
+| P3 sleep | verified | `cec-power-sleep` → `cec-power off` |
+| P4 shut down | verified | `cec-power-boot` stop → `cec-power shutdown`; stays off since the adapter fix (X4) |
+| P5 reboot | **not tested** | `cec-power shutdown` does nothing unless poweroff/halt is queued |
+| C1 wake from controller | verified | `cec-guide-switch` → `cec-power switch` |
+| C2 switch input | verified | same |
+| C3 already on PC | by design, not tested | `switch` skips the receiver wake when it's on |
+| C4 repeated presses | by design | 5 s cooldown |
+| X1 other source | not tested | `cec-power` re-announces at 15 s and 30 s after a wake only |
+| X2 TV off | by config, not tested | `allow_standby = false` |
+| X4 stays off | verified | Pulse-Eight autonomous mode off (Notes) |
+
 ### Hardware
 
 Pulse-Eight USB CEC adapter (`2548:1002`, `/dev/ttyACM0`) between the PC and the receiver.
@@ -63,3 +80,16 @@ Logs: `journalctl --user -u cec-guide-switch`.
   then restart `pulse8-cec-inputattach@ttyACM0`.
 - For full bus traffic in `journalctl --user -u cecd`, set `RUST_LOG=debug` on `cecd.service`.
 - Logs: `journalctl -u cec-power-sleep -u cec-power-resume -u cec-power-boot`.
+
+### Firmware
+
+- **Pulse-Eight adapter:** firmware `000c` (**v12**), built 2020-04-28, USB rev 10.00.
+  v12 is the version Pulse-Eight's support articles point to (one unconfirmed mention
+  of a v13). Updates are Windows-only, through CEC Tray from libcec 8.1.7 ([Pulse-Eight:
+  Upgrading the Firmware of the CEC Adapter](https://support.pulse-eight.com/support/solutions/articles/30000041207)):
+  only one adapter connected, an HDMI cable attached, run as Administrator. Stored
+  settings as of 2026-12-08: autonomous mode **off**, auto power on **off**, device
+  type Record, physical address 1.5.0.0, OSD name `scootscoot`.
+- **LG TV:** updated 2026-12-08 through the TV's own menu. Before that it ignored
+  direct Standby and power-status queries from the PC.
+- Versions for both machines: `tools/inventory` (this host: [`../inventory.md`](../inventory.md)).

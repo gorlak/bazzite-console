@@ -10,6 +10,9 @@ System configuration for Bazzite gaming appliances. See README.md for layout.
 - Don't share code between hosts yet. The second machine (Sony TV, Denon receiver) has
   different hardware; factor out common pieces only once both hosts exist in the repo.
   Hardware utilities that are genuinely host-independent go in `tools/`.
+- `BEHAVIOR.md` is the hardware-independent spec. Topic READMEs map its rows to
+  their implementation with a verified / not tested status. Change the spec only when
+  the user changes what they want, not to match an implementation.
 - Installers run as the user and call `sudo` themselves. Keep the hostname guard.
 - Copy files into `/etc` and `/usr/local`; symlink user-level config into the repo only
   when the live file should track it. Installing a moved or renamed file means
