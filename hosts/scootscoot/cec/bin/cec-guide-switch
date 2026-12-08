@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+"""Console-style input switching over HDMI-CEC.
+
+When a physical controller's Guide (Xbox) button is pressed, or a controller
+connects (turning one on is itself a Guide press, before the device exists),
+run `cec-power switch` so the TV and receiver switch to this PC, the way an
+Apple TV does when its remote is touched.
+
+Reads evdev without grabbing, so Steam still sees the button. Virtual pads
+(Steam Input, InputPlumber, cecd) are ignored.
+"""
+import glob, os, struct, select, subprocess, sys, time
+
+EV_KEY, BTN_MODE = 1, 316
+EVENT = struct.Struct("llHHi")
+COOLDOWN = 5.0    # seconds between switches
+RESCAN = 3.0      # seconds between scans for new controllers
+CMD = ["/usr/local/bin/cec-power", "switch"]
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def is_controller(sysdir):
+    """Physical device with a BTN_MODE key."""
+    if "/virtual/" in os.path.realpath(f"{sysdir}/device"):
+        return False
+    try:
+        words = open(f"{sysdir}/device/capabilities/key").read().split()
+    except OSError:
+        return False
+    bits = 0
+    for w in words:  # most significant word first, one per unsigned long
+        bits = (bits << 64) | int(w, 16)
+    return bool((bits >> BTN_MODE) & 1)
+
+
+def scan():
+    found = {}
+    for sysdir in glob.glob("/sys/class/input/event*"):
+        if is_controller(sysdir):
+            name = open(f"{sysdir}/device/name").read().strip()
+            found[f"/dev/input/{os.path.basename(sysdir)}"] = name
+    return found
+
+
+def main():
+    open_devs = {}   # fd -> (path, name)
+    procs = []
+    last = -COOLDOWN
+
+    def trigger(reason):
+        nonlocal last
+        now = time.monotonic()
+        if now - last < COOLDOWN:
+            return
+        last = now
+        log(f"{reason}: switching to this PC")
+        procs.append(subprocess.Popen(CMD))
+
+    def refresh(initial=False):
+        known = {p for p, _ in open_devs.values()}
+        for path, name in scan().items():
+            if path in known:
+                continue
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError as e:
+                log(f"can't open {path} ({name}): {e}")
+                continue
+            open_devs[fd] = (path, name)
+            log(f"watching {path} ({name})")
+            if not initial:
+                trigger(f"controller connected: {name}")
+
+    refresh(initial=True)
+    next_scan = time.monotonic() + RESCAN
+    while True:
+        timeout = max(0.0, next_scan - time.monotonic())
+        ready, _, _ = select.select(list(open_devs), [], [], timeout)
+        for fd in ready:
+            path, name = open_devs[fd]
+            try:
+                data = os.read(fd, EVENT.size * 64)
+            except OSError:
+                data = b""
+            if not data:  # device gone (controller off / disconnected)
+                log(f"lost {path} ({name})")
+                os.close(fd)
+                del open_devs[fd]
+                continue
+            for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, etype, code, value = EVENT.unpack_from(data, i)
+                if etype == EV_KEY and code == BTN_MODE and value == 1:
+                    trigger(f"Guide button on {name}")
+        if time.monotonic() >= next_scan:
+            refresh()
+            next_scan = time.monotonic() + RESCAN
+        procs[:] = [p for p in procs if p.poll() is None]
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

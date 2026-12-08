@@ -1,0 +1,16 @@
+[Unit]
+Description=CEC: wake TV/receiver at boot, standby at poweroff
+After=pulse8-cec-inputattach@ttyACM0.service
+
+[Service]
+# exec, not oneshot: "on" takes ~30s (receiver re-announces) and must not
+# hold up multi-user.target. "-" keeps the unit active even if the wake
+# fails, so ExecStop's poweroff standby still runs.
+Type=exec
+RemainAfterExit=yes
+ExecStart=-/usr/local/bin/cec-power on
+ExecStop=/usr/local/bin/cec-power shutdown
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

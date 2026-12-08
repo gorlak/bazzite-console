@@ -1,0 +1,12 @@
+[Unit]
+Description=CEC: standby TV/receiver before sleep
+DefaultDependencies=no
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cec-power off
+TimeoutStartSec=30
+
+[Install]
+WantedBy=sleep.target

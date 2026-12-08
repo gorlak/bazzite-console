@@ -1,0 +1,127 @@
+#!/usr/bin/bash
+# Console-style HDMI-CEC power sync for a Pulse-Eight adapter on the kernel
+# CEC device (pulse8-cec via inputattach), alongside Valve's cecd.
+#
+#   cec-power on        wake TV + receiver, make this PC the active source
+#   cec-power switch    make this PC the active source (Xbox button); full
+#                       wake only if the receiver is off
+#   cec-power off       standby TV + receiver (sleep)
+#   cec-power shutdown  like off, but only when powering off (not rebooting)
+#
+# cecd's own wake/suspend handling races the slow USB adapter (standby is
+# queued ~100ms before suspend; wake fires before /dev/cec0 is back after
+# resume), so we do it here with explicit waits.
+set -u
+
+DEV=${CEC_DEV:-/dev/cec0}
+TV=0
+AUDIO=5
+BROADCAST=15
+
+log() { echo "cec-power: $*"; }
+ctl() { timeout 10 cec-ctl -d "$DEV" "$@" >/dev/null 2>&1; }
+
+phys_addr() {
+    cec-ctl -d "$DEV" 2>/dev/null | awk '/Physical Address +:/ {print $4; exit}'
+}
+
+has_logical_addr() {
+    cec-ctl -d "$DEV" 2>/dev/null | grep -qE 'Logical Address +: [0-9]'
+}
+
+power_state() {  # prints on|standby|to-on|to-standby or nothing
+    timeout 5 cec-ctl -d "$DEV" --to "$1" --give-device-power-status 2>/dev/null \
+        | awk '/pwr-state:/ {print $2; exit}'
+}
+
+# Configure the adapter ourselves (Record type, physical address from the
+# connected HDMI connector's EDID). Used when cecd isn't running, e.g. early
+# boot or late shutdown.
+self_configure() {
+    local edid
+    for c in /sys/class/drm/card*-HDMI-*; do
+        [[ "$(cat "$c/status" 2>/dev/null)" == connected ]] && { edid="$c/edid"; break; }
+    done
+    [[ -n "${edid:-}" ]] || { log "no connected HDMI connector"; return 1; }
+    log "configuring adapter from $edid"
+    timeout 15 cec-ctl -d "$DEV" --record --osd-name "$(hostname -s)" \
+        --phys-addr-from-edid "$edid" >/dev/null 2>&1
+}
+
+# Wait for /dev/cec0 and a configured logical/physical address. cecd usually
+# configures it within a few seconds of the device appearing; if it hasn't,
+# do it ourselves.
+wait_ready() {
+    local i
+    for i in $(seq 1 30); do [[ -e "$DEV" ]] && break; sleep 0.5; done
+    [[ -e "$DEV" ]] || { log "$DEV never appeared"; return 1; }
+    for i in $(seq 1 16); do
+        if has_logical_addr && [[ "$(phys_addr)" != "f.f.f.f" ]]; then return 0; fi
+        sleep 0.5
+    done
+    self_configure || return 1
+    has_logical_addr && [[ "$(phys_addr)" != "f.f.f.f" ]]
+}
+
+# Serialize cec-power runs (resume, controller reconnect, Guide button) by
+# locking the CEC device node itself: root and the desktop user can both
+# open it, unlike a lock file.
+lock() {
+    exec 9<"$DEV" || return 1
+    flock -w 60 9 || log "lock timeout, continuing"
+}
+
+do_on() {
+    wait_ready || exit 1
+    lock
+    local pa; pa=$(phys_addr)
+    local receiver; receiver=$(power_state $AUDIO)
+    log "waking TV and receiver (receiver: ${receiver:-?}), active source $pa"
+    ctl --to $TV --image-view-on
+    sleep 0.5
+    ctl --to $BROADCAST --active-source phys-addr="$pa"
+    if [[ "$receiver" == on ]]; then
+        log "done (receiver was already on)"
+        return
+    fi
+    ctl --to $AUDIO --system-audio-mode-request phys-addr="$pa"
+    # The Marantz takes ~15s to boot, reports "on" before it's ready, and
+    # flaps our HDMI link (cecd reconfigures the adapter each time) while it
+    # comes up. Re-announce a couple of times after it settles so it lands on
+    # our input; repeating Active Source is harmless.
+    local t
+    for t in 15 15; do
+        sleep "$t"
+        wait_ready || continue
+        ctl --to $BROADCAST --active-source phys-addr="$(phys_addr)"
+    done
+    log "done (TV: $(power_state $TV), receiver: $(power_state $AUDIO))"
+}
+
+do_off() {
+    wait_ready || exit 1
+    lock
+    log "standby TV"
+    ctl --to $TV --standby
+    # Give the TV time to act (and its power sync to drop the receiver)
+    # before the system suspends and the adapter goes away.
+    sleep 3
+    if [[ "$(power_state $AUDIO)" == on ]]; then
+        log "receiver still on, standby receiver"
+        ctl --to $AUDIO --standby
+        sleep 1
+    fi
+}
+
+case "${1:-}" in
+    on|switch) do_on ;;
+    off) do_off ;;
+    shutdown)
+        if systemctl list-jobs --no-legend 2>/dev/null | grep -qE '(poweroff|halt)\.target'; then
+            do_off
+        else
+            log "not powering off (reboot?), leaving TV alone"
+        fi
+        ;;
+    *) echo "usage: $0 on|switch|off|shutdown" >&2; exit 2 ;;
+esac

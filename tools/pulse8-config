@@ -1,0 +1,155 @@
+#!/usr/bin/python3 -I
+"""Read, and optionally disable, the Pulse-Eight USB CEC adapter's stored
+"autonomous mode" and "auto power on" settings.
+
+With those on, the adapter acts on its own when the PC isn't driving it: after
+shutdown it wakes the TV and announces the PC's input ~30s later. Neither the
+kernel driver (pulse8-cec, persistent_config=0) nor cecd changes them.
+
+The serial port must be free: stop the kernel driver's helper first, e.g.
+  sudo systemctl stop pulse8-cec-inputattach@ttyACM0
+
+  pulse8-config [/dev/ttyACM0]             read only
+  pulse8-config [/dev/ttyACM0] --disable   turn both off and save to EEPROM
+
+Protocol (libcec USBCECAdapterMessage): frame = 0xFF code params... 0xFE;
+bytes >= 0xFD are sent as 0xFD, byte-3. Writes are refused unless reads first
+match what the kernel driver reported (firmware version, both flags on).
+"""
+import os, select, sys, termios, time
+
+MSGSTART, MSGEND, MSGESC = 0xFF, 0xFE, 0xFD
+PING = 1
+COMMAND_ACCEPTED = 8  # reply payload is the accepted command's code
+FIRMWARE_VERSION = 21
+GET_AUTO_ENABLED, SET_AUTO_ENABLED = 25, 26
+GET_PHYSICAL_ADDRESS = 31
+WRITE_EEPROM = 39
+GET_AUTO_POWER_ON, SET_AUTO_POWER_ON = 42, 43
+
+
+def open_port(path):
+    fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+    a = termios.tcgetattr(fd)
+    a[0] = 0                                   # iflag
+    a[1] = 0                                   # oflag
+    a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    a[3] = 0                                   # lflag
+    a[4] = a[5] = termios.B38400
+    a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
+    termios.tcsetattr(fd, termios.TCSANOW, a)
+    termios.tcflush(fd, termios.TCIOFLUSH)
+    return fd
+
+
+def frame(code, *params):
+    out = bytearray([MSGSTART])
+    for b in (code, *params):
+        out += bytes([MSGESC, b - 3]) if b >= MSGESC else bytes([b])
+    out.append(MSGEND)
+    return bytes(out)
+
+
+class Port:
+    def __init__(self, fd):
+        self.fd, self.buf = fd, bytearray()
+
+    def read_frame(self, deadline):
+        """Return one unescaped frame (code byte first), or None on timeout."""
+        while True:
+            if MSGSTART in self.buf and MSGEND in self.buf[self.buf.index(MSGSTART):]:
+                s = self.buf.index(MSGSTART)
+                e = self.buf.index(MSGEND, s)
+                raw, self.buf = self.buf[s + 1:e], self.buf[e + 1:]
+                out, esc = bytearray(), False
+                for b in raw:
+                    if esc:
+                        out.append(b + 3); esc = False
+                    elif b == MSGESC:
+                        esc = True
+                    else:
+                        out.append(b)
+                if out:
+                    return bytes(out)
+                continue
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                return None
+            self.buf += os.read(self.fd, 256)
+
+    def call(self, code, *params, expect=None, n=0, timeout=2.0):
+        """Send a command; return payload of the reply whose code matches.
+        Unsolicited CEC traffic frames are skipped."""
+        expect = code if expect is None else expect
+        os.write(self.fd, frame(code, *params))
+        deadline = time.monotonic() + timeout
+        while (f := self.read_frame(deadline)) is not None:
+            c = f[0] & 0x3F
+            if c == expect and len(f) - 1 >= n:
+                return f[1:1 + n]
+            if c == 9:  # COMMAND_REJECTED
+                raise RuntimeError(f"command {code} rejected")
+        raise TimeoutError(f"no reply to command {code}")
+
+
+def setting(p, code, *params, timeout=2.0):
+    ok = p.call(code, *params, expect=COMMAND_ACCEPTED, n=1, timeout=timeout)
+    if ok[0] != code:
+        raise RuntimeError(f"adapter accepted {ok[0]}, not {code}")
+
+
+def wake(p):
+    # Right after the kernel driver releases the port the first command can
+    # go unanswered; ping until the adapter responds.
+    for _ in range(5):
+        try:
+            return setting(p, PING, timeout=1.0)
+        except TimeoutError:
+            pass
+    raise TimeoutError("adapter not responding")
+
+
+def read_state(p):
+    v = p.call(FIRMWARE_VERSION, n=2)
+    pa = p.call(GET_PHYSICAL_ADDRESS, n=2)
+    return {
+        "firmware": (v[0] << 8) | v[1],
+        "autonomous": p.call(GET_AUTO_ENABLED, n=1)[0],
+        "auto_power_on": p.call(GET_AUTO_POWER_ON, n=1)[0],
+        "phys": f"{pa[0] >> 4}.{pa[0] & 15}.{pa[1] >> 4}.{pa[1] & 15}",
+    }
+
+
+def show(s):
+    print(f"firmware {s['firmware']:04x}  autonomous={s['autonomous']}  "
+          f"auto_power_on={s['auto_power_on']}  phys={s['phys']}")
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    disable = "--disable" in sys.argv
+    path = args[0] if args else "/dev/ttyACM0"
+    p = Port(open_port(path))
+    wake(p)
+    s = read_state(p)
+    show(s)
+    if not disable:
+        return
+    if s["autonomous"] == 0 and s["auto_power_on"] == 0:
+        print("already off, nothing to write")
+        return
+    if s["firmware"] != 0x000C or s["autonomous"] not in (0, 1) or s["auto_power_on"] not in (0, 1):
+        sys.exit("unexpected readback; refusing to write")
+    setting(p, SET_AUTO_ENABLED, 0)
+    setting(p, SET_AUTO_POWER_ON, 0)
+    setting(p, WRITE_EEPROM, timeout=5.0)
+    time.sleep(0.5)
+    s = read_state(p)
+    show(s)
+    if s["autonomous"] or s["auto_power_on"]:
+        sys.exit("settings did not stick")
+    print("disabled and saved")
+
+
+if __name__ == "__main__":
+    main()

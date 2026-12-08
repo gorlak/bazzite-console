@@ -1,0 +1,11 @@
+[Unit]
+Description=HDMI-CEC: switch TV/receiver to this PC on controller Guide button
+After=cecd.service
+
+[Service]
+ExecStart=/usr/local/bin/cec-guide-switch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

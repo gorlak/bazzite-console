@@ -1,0 +1,12 @@
+[Unit]
+Description=CEC: wake TV/receiver after resume
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+# exec, not oneshot: "on" takes ~30s and nothing should wait for it.
+Type=exec
+ExecStart=/usr/local/bin/cec-power on
+RuntimeMaxSec=90
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
