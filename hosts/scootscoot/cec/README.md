@@ -10,7 +10,7 @@ Rows from [`BEHAVIOR.md`](../../../BEHAVIOR.md), as of 2026-12-08:
 
 | Row | Status | How |
 |---|---|---|
-| P1 boot | verified | `cec-power-boot` → `cec-power on` |
+| P1 boot | verified again 2026-12-12 (off ~1 min). Boot with HDMI down: fix in place, **not exercised yet** (Notes) | `cec-power-boot` → `cec-power on` |
 | P2 resume | verified | `cec-power-resume` → `cec-power on` |
 | P3 sleep | verified | `cec-power-sleep` → `cec-power off` |
 | P4 shut down | verified | `cec-power-boot` stop → `cec-power shutdown`; stays off since the adapter fix (X4) |
@@ -78,6 +78,32 @@ Logs: `journalctl --user -u cec-guide-switch`.
   To see the adapter's stored settings in the kernel log:
   `sudo sh -c "echo 'module pulse8_cec +p' > /sys/kernel/debug/dynamic_debug/control"`
   then restart `pulse8-cec-inputattach@ttyACM0`.
+- **Boot with the receiver in standby did nothing** (2026-12-12; also a resume on
+  12-08). The Marantz in standby often doesn't pass HDMI hotplug through, so there's
+  no EDID and no physical address. cecd then resets the adapter to `f.f.f.f`, and
+  without an address nothing can be sent. `cec-power` now falls back to `1.5.0.0`
+  (`FALLBACK_PA`) and re-checks the address before each message. Setting that address
+  by hand woke both devices, but the retest boot had HDMI up, so the script's own
+  fallback hasn't run yet. When it does, `journalctl -b -u cec-power-boot` shows
+  `no HDMI connection, configuring adapter as 1.5.0.0`.
+- **`/dev/cec0` missing after resume** (2026-12-09): the driver's probe timed out
+  (`pulse8-cec ... error -110`) and inputattach stayed up without a device, so
+  `Restart=always` didn't help. `cec-power` now restarts inputattach if `/dev/cec0`
+  hasn't appeared after 8 s, and resets the adapter on USB (`usbreset 2548:1002`) if
+  that doesn't bring it back either.
+- **Whole CEC bus dead** (noticed 2026-12-11: no CEC at all, not even Apple TV volume
+  to the Marantz). Only a full power cut of everything, PC and TV mains included,
+  fixed it. Likely cause: the adapter wedged on that 12-09 resume (probe timeout
+  above), then the PC slept again with it still powered over USB, and a stuck adapter
+  can hold the shared CEC line and silence every device. Not proven: no bus logs from
+  that time. If it recurs:
+  1. `journalctl -b -k | grep -i pulse8 > ~/cec-dead.log` (look for `error -110`).
+  2. Unplug the HDMI cable between the **adapter and the Marantz** (not the PC side:
+     the GPU has no CEC, so that cable doesn't matter). Try Apple TV volume. Working
+     now means the adapter was holding the bus. Still dead means it's the TV or the
+     Marantz.
+  3. Plug that cable back in. If CEC dies again, unplug the adapter's USB for ~5 s
+     and replug, to see whether power-cycling just the adapter is enough.
 - For full bus traffic in `journalctl --user -u cecd`, set `RUST_LOG=debug` on `cecd.service`.
 - Logs: `journalctl -u cec-power-sleep -u cec-power-resume -u cec-power-boot`.
 
