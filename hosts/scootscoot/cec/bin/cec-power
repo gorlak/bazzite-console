@@ -5,7 +5,7 @@
 #   cec-power on        wake TV + receiver, make this PC the active source
 #   cec-power switch    make this PC the active source (Xbox button); full
 #                       wake only if the receiver is off
-#   cec-power off       standby TV + receiver (sleep)
+#   cec-power off       standby TV + receiver (sleep), unless another source is active
 #   cec-power shutdown  like off, but only when powering off (not rebooting)
 #
 # cecd's own wake/suspend handling races the slow USB adapter (standby is
@@ -13,7 +13,11 @@
 # resume), so we do it here with explicit waits.
 set -u
 
+# The adapter's /dev/cecN. Usually cec0, but if anything still holds the old
+# node open when the adapter re-attaches after resume it comes back as cec1
+# (2026-12-22). Found by driver name; CEC_DEV overrides.
 DEV=${CEC_DEV:-/dev/cec0}
+LOCK=/dev/shm/cec-power.lock
 TV=0
 AUDIO=5
 BROADCAST=15
@@ -81,9 +85,21 @@ ensure_configured() {
 # Wait for /dev/cec0 and a configured logical/physical address. cecd usually
 # configures it within a few seconds of the device appearing; if it hasn't
 # (or can't, with no HDMI), do it ourselves.
+find_dev() {
+    if [[ -n "${CEC_DEV:-}" ]]; then [[ -e "$CEC_DEV" ]]; return; fi
+    local d
+    for d in /dev/cec[0-9]*; do
+        [[ -e "$d" ]] || continue
+        if cec-ctl -d "$d" 2>/dev/null | grep -q 'Driver Name *: pulse8-cec'; then
+            DEV=$d; return 0
+        fi
+    done
+    return 1
+}
+
 wait_dev() {
     local i
-    for i in $(seq 1 "$1"); do [[ -e "$DEV" ]] && return 0; sleep 0.5; done
+    for i in $(seq 1 "$1"); do find_dev && return 0; sleep 0.5; done
     return 1
 }
 
@@ -96,16 +112,22 @@ unmask_inputattach() {
     [[ $EUID -eq 0 ]] || { log "pulse8-cec-inputattach@ is masked (needs root to fix)"; return 0; }
     log "pulse8-cec-inputattach@ was masked (Bazzite hardware setup), unmasking"
     systemctl unmask pulse8-cec-inputattach@.service
-    [[ -e "$DEV" ]] || systemctl restart "$INPUTATTACH" 2>/dev/null
+    find_dev || systemctl restart "$INPUTATTACH" 2>/dev/null
 }
 
 wait_ready() {
     local i
     unmask_inputattach
     if ! wait_dev 16; then
+        # Recovery is for the root-run boot/resume units only. Several
+        # Guide-button runs restarting and USB-resetting the adapter at once
+        # just made things worse (2026-12-22).
+        if [[ $EUID -ne 0 ]]; then
+            wait_dev 40 || { log "CEC adapter not available"; return 1; }
+        else
         # After resume the driver's probe sometimes times out (pulse8-cec
         # error -110) and inputattach sits there without a device. Kick it.
-        log "$DEV missing, restarting $INPUTATTACH"
+        log "CEC adapter missing, restarting $INPUTATTACH"
         systemctl restart "$INPUTATTACH" 2>/dev/null
         if ! wait_dev 20; then
             # Still nothing: the adapter itself isn't answering. Reset it on
@@ -115,7 +137,8 @@ wait_ready() {
             usbreset "$ADAPTER_USB" >/dev/null 2>&1
             sleep 2
             systemctl restart "$INPUTATTACH" 2>/dev/null
-            wait_dev 30 || { log "$DEV never appeared"; return 1; }
+            wait_dev 30 || { log "CEC adapter never appeared"; return 1; }
+        fi
         fi
     fi
     if hdmi_edid >/dev/null; then
@@ -125,12 +148,26 @@ wait_ready() {
     self_configure
 }
 
-# Serialize cec-power runs (resume, controller reconnect, Guide button) by
-# locking the CEC device node itself: root and the desktop user can both
-# open it, unlike a lock file.
+# Serialize cec-power runs (boot/resume/sleep as root, Guide button as the
+# user). A lock file in /dev/shm, opened read-only so root can use a file the
+# user created (protected_regular). Not the device node: holding /dev/cec0
+# across a suspend made the adapter come back as /dev/cec1 (2026-12-22).
+#   lock WAIT   wait up to WAIT seconds, then go ahead anyway
+#   lock 0      don't wait; fail if another run holds it
 lock() {
-    exec 9<"$DEV" || return 1
-    flock -w 60 9 || log "lock timeout, continuing"
+    [[ -e "$LOCK" ]] || (umask 000; : > "$LOCK") 2>/dev/null
+    exec 9<"$LOCK" || return 0
+    if [[ "$1" == 0 ]]; then
+        flock -n 9
+    else
+        flock -w "$1" 9 || log "lock timeout, continuing"
+    fi
+}
+
+# A sleep, shutdown or reboot is under way.
+transition_pending() {
+    systemctl list-jobs --no-legend 2>/dev/null |
+        grep -qE '(sleep|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|poweroff|halt|reboot)\.target'
 }
 
 # cecd (a user service) resets the adapter to f.f.f.f whenever it can't read
@@ -166,8 +203,15 @@ resume_cecd() {
 }
 
 do_on() {
+    local mode=$1
+    if [[ "$mode" == switch ]]; then
+        # Guide press while the PC is going to sleep / shutting down: ignore.
+        if transition_pending; then log "sleep/shutdown under way, not switching"; return; fi
+        lock 0 || { log "another cec-power run is active, not switching"; return; }
+    else
+        lock 60
+    fi
     wait_ready || exit 1
-    lock
     local attempt pa receiver after
     for attempt in 1 2 3; do
         pause_cecd
@@ -197,16 +241,29 @@ do_on() {
     local t
     for t in 15 15; do
         sleep "$t"
+        transition_pending && { log "sleep/shutdown under way, stopping"; return; }
         wait_ready || continue
         ctl --to $BROADCAST --active-source phys-addr="$(phys_addr)"
     done
     log "done (TV: $(power_state $TV), receiver: $(power_state $AUDIO))"
 }
 
+active_source() {  # physical address of the current active source, if anyone answers
+    timeout 5 cec-ctl -d "$DEV" --to $BROADCAST --request-active-source 2>/dev/null \
+        | awk '/phys-addr:/ {print $2; exit}'
+}
+
 do_off() {
+    lock 20
     wait_ready || exit 1
-    lock
-    log "standby TV"
+    # Watching something else (e.g. the Apple TV) while the PC idles to sleep:
+    # leave the TV and receiver alone. No answer, or us: standby as usual.
+    local active; active=$(active_source)
+    if [[ -n "$active" && "$active" != "$(phys_addr)" ]]; then
+        log "active source is $active, not us: leaving TV and receiver on"
+        return
+    fi
+    log "standby TV (active source: ${active:-no answer})"
     ctl --to $TV --standby
     # Give the TV time to act (and its power sync to drop the receiver)
     # before the system suspends and the adapter goes away.
@@ -220,7 +277,7 @@ do_off() {
 
 trap resume_cecd EXIT
 case "${1:-}" in
-    on|switch) do_on ;;
+    on|switch) do_on "$1" ;;
     off) do_off ;;
     shutdown)
         if systemctl list-jobs --no-legend 2>/dev/null | grep -qE '(poweroff|halt)\.target'; then

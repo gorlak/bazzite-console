@@ -13,6 +13,7 @@ Rows from [`BEHAVIOR.md`](../../../BEHAVIOR.md), as of 2026-12-08:
 | P1 boot | verified with HDMI up. With HDMI down: failed 2026-12-22, fixed, **retest** (Notes) | `cec-power-boot` → `cec-power on` |
 | P2 resume | verified | `cec-power-resume` → `cec-power on` |
 | P3 sleep | verified | `cec-power-sleep` → `cec-power off` |
+| P3a/P4a another source | P3a verified 2026-12-22 (Apple TV stayed on; P4a by the same code, not tested) | `cec-power off` asks for the active source first and skips standby if another device answers. A device can't answer its own request, so "no answer" means the PC *or nobody* is active, and gets standby. The TV's own apps/tuner or a non-CEC input probably also give no answer, so those get standby too. (cecd's D-Bus `Active` looks like adapter presence, not active source.) |
 | P4 shut down | verified | `cec-power-boot` stop → `cec-power shutdown`; stays off since the adapter fix (X4) |
 | P5 reboot | **not tested** | `cec-power shutdown` does nothing unless poweroff/halt is queued |
 | C1 wake from controller | verified | `cec-guide-switch` → `cec-power switch` |
@@ -105,6 +106,16 @@ Logs: `journalctl --user -u cec-guide-switch`.
   too. (The boot unit briefly waited for `bazzite-hardware-setup.service`; dropped
   because it delayed the wake ~3.5 s and the per-run check already covers it.) Worth
   reporting to Bazzite: the mask should respect `CEC_MODE=native`.
+- **Xbox button pressed while going to sleep** (2026-12-22): the Guide press started
+  `cec-power switch`, which woke the TV and receiver again and held `/dev/cec0` open
+  (it used the device node as its lock) through the suspend. After resume the adapter
+  came back as `/dev/cec1`, so every run looking for `/dev/cec0` failed, and several
+  Guide-triggered runs restarted and USB-reset the adapter in parallel. Now:
+  `cec-power` finds the adapter by driver name (`pulse8-cec`), locks
+  `/dev/shm/cec-power.lock` instead of the device, ignores `switch` while a
+  sleep/shutdown/reboot job is queued (and stops re-announcing if one starts), skips
+  `switch` if another run is active, and leaves adapter recovery (restart, USB reset)
+  to the root-run boot/resume units.
 - **Whole CEC bus dead** (noticed 2026-12-11: no CEC at all, not even Apple TV volume
   to the Marantz). Only a full power cut of everything, PC and TV mains included,
   fixed it. Likely cause: the adapter wedged on that 12-09 resume (probe timeout

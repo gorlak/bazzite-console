@@ -19,9 +19,9 @@ stateDiagram-v2
     direction LR
     [*] --> Off
     Off --> On: power button / boot<br/>AV → on, showing PC
-    On --> Asleep: Steam → Sleep<br/>AV → standby
+    On --> Asleep: Steam → Sleep / idle<br/>AV → standby (unless showing another source)
     Asleep --> On: resume (controller, button)<br/>AV → on, showing PC
-    On --> Off: Steam → Shut down<br/>AV → standby
+    On --> Off: Steam → Shut down<br/>AV → standby (unless showing another source)
     On --> On: reboot<br/>AV untouched
     On --> On: Xbox button / controller turned on<br/>AV → on, showing PC
 ```
@@ -34,8 +34,10 @@ PC events:
 |---|---|---|---|---|
 | P1 | Cold boot | any | on, showing PC | Picture and sound by the time Steam is up (receiver boot can take ~15 s). Boot must not wait on CEC. |
 | P2 | Resume from sleep | any | on, showing PC | Same as P1. |
-| P3 | Sleep | any | standby | Both TV and receiver, sent *before* the PC sleeps (the adapter goes away with it). Sleep may take a few extra seconds for this. |
-| P4 | Shut down | any | standby | Same as P3, and they **stay** off: nothing wakes them later. |
+| P3 | Sleep | on, showing PC (or off) | standby | Both TV and receiver, sent *before* the PC sleeps (the adapter goes away with it). Sleep may take a few extra seconds for this. |
+| P3a | Sleep (idle timer) | on, showing another source | unchanged | You're watching something else; the PC just goes to sleep. |
+| P4 | Shut down | on, showing PC (or off) | standby | Same as P3, and they **stay** off: nothing wakes them later. |
+| P4a | Shut down | on, showing another source | unchanged | Same as P3a. |
 | P5 | Reboot | on | unchanged | Don't blink the TV off and on. |
 
 Controller events (like an Apple TV remote):
