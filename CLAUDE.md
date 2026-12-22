@@ -21,6 +21,9 @@ System configuration for Bazzite gaming appliances. See README.md for layout.
   tree and summarize what changed. Put the reasoning in the topic README.
 - Verify on the real hardware (ask the user to watch the TV etc.) before calling
   something fixed.
+- **The repo is public.** Keep serial numbers, MAC addresses, IP addresses, home
+  paths, usernames and anything about where the machines are out of committed files
+  (logs, inventories, unit files). Device and model names are fine.
 
 ## Bazzite specifics
 

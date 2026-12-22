@@ -9,9 +9,9 @@ Bazzite (KDE/Kinoite, Steam game mode) gaming appliance.
   driver), on its own extension cable to a motherboard port (no hub)
 - **Board:** ASUS ROG STRIX X570-I GAMING (BIOS 4021), Ryzen 7 5800X3D, Radeon RX 9070-series
 
-Full hardware and software versions: [`inventory.md`](inventory.md). Regenerate with
-`tools/inventory > hosts/scootscoot/inventory.md`, and run the same on the other machine
-to compare.
+Full hardware and software versions: [`inventory.md`](inventory.md). Regenerate it with
+`tools/inventory > hosts/scootscoot/inventory.md` after updates, and run the same on the
+other machine to compare.
 
 Run `./install.sh` to apply every topic, or a topic's own `install.sh` for just that topic.
 
