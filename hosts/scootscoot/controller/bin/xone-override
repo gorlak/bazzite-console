@@ -1,0 +1,134 @@
+#!/usr/bin/bash
+# Run upstream dlundqvist/xone (pinned commit) instead of Bazzite's kmod-xone,
+# which is xone 0.5.8 and lacks the warm-reset/reboot fixes (see
+# hosts/scootscoot/controller/README.md). Remove once Bazzite ships them.
+#
+#   xone-override load MOD [opts]  modprobe install hook: our build if there is
+#                                  one for this kernel, else the stock module
+#   xone-override build            build the pinned commit for this kernel
+#   xone-override ensure           build if needed, switch to it, and warn if
+#                                  Bazzite's kmod-xone changed (run by install.sh)
+#   xone-override swap             unload xone and load it again (picks ours)
+#   xone-override status
+set -u
+
+BASE=/var/lib/xone-override
+SRC=$BASE/src
+REPO=https://github.com/dlundqvist/xone.git
+ETC=/etc/xone-override
+KVER=$(uname -r)
+OUT=$BASE/$KVER
+# Load order matters for unloading: clients first, then transport, then bus.
+MODS=(xone_gip_gamepad xone_gip_headset xone_gip_chatpad xone_gip_madcatz_strat
+      xone_gip_madcatz_glam xone_gip_pdp_jaguar xone_dongle xone_gip)
+
+log() { echo "xone-override: $*" >&2; logger -t xone-override -- "$*" 2>/dev/null || true; }
+pin() { cat "$ETC/commit" 2>/dev/null; }
+built_commit() { cat "$OUT/commit" 2>/dev/null; }
+ours_ready() { [[ -n "$(pin)" && "$(built_commit)" == "$(pin)" ]]; }
+
+do_load() {
+    local mod=$1; shift
+    [[ -d /sys/module/$mod ]] && return 0
+    if ours_ready && [[ -f "$OUT/$mod.ko" ]]; then
+        local dep
+        for dep in $(modinfo -F depends "$OUT/$mod.ko" | tr ',' ' '); do
+            modprobe "$dep" || { log "dependency $dep failed for $mod"; return 1; }
+        done
+        insmod "$OUT/$mod.ko" "$@" && return 0
+        # Don't mix a stock client module with our xone_gip: different ABI.
+        if [[ "$mod" != xone_gip ]] && is_ours xone_gip; then
+            log "insmod $mod failed (our xone_gip is loaded, not falling back)"
+            return 1
+        fi
+        log "insmod $mod failed, falling back to stock"
+    fi
+    exec modprobe --ignore-install "$mod" "$@"
+}
+
+do_build() {
+    local commit; commit=$(pin)
+    [[ -n "$commit" ]] || { log "no pinned commit in $ETC/commit"; return 1; }
+    [[ -d /lib/modules/$KVER/build ]] || { log "no kernel headers for $KVER; using stock xone"; return 1; }
+    mkdir -p "$BASE"
+    if [[ ! -d "$SRC/.git" ]]; then
+        git clone -q "$REPO" "$SRC" || { log "clone failed"; return 1; }
+    fi
+    if ! git -C "$SRC" cat-file -e "$commit^{commit}" 2>/dev/null; then
+        git -C "$SRC" fetch -q origin || { log "fetch failed"; return 1; }
+    fi
+    git -C "$SRC" checkout -q --force "$commit" && git -C "$SRC" clean -qfdx || return 1
+    log "building xone ${commit:0:8} for $KVER"
+    make -s -C "/lib/modules/$KVER/build" M="$SRC" modules -j"$(nproc)" >/dev/null 2>"$BASE/build.log" \
+        || { log "build failed, see $BASE/build.log; using stock xone"; return 1; }
+    rm -rf "$OUT.new"; mkdir -p "$OUT.new"
+    local mod
+    for mod in "${MODS[@]}"; do cp "$SRC/$mod.ko" "$OUT.new/" || return 1; done
+    echo "$commit" > "$OUT.new/commit"
+    rm -rf "$OUT"; mv "$OUT.new" "$OUT"
+    # SELinux: udev's modprobe (kmod_t) may only load modules_object_t files, not
+    # var_lib_t. install.sh also adds a matching semanage fcontext rule.
+    chcon -R -t modules_object_t "$OUT" 2>/dev/null || restorecon -R "$OUT" 2>/dev/null || true
+    # Drop builds for kernels that are gone.
+    local d
+    for d in "$BASE"/*/; do
+        d=${d%/}; [[ "$d" == "$SRC" ]] && continue
+        [[ -d /lib/modules/$(basename "$d") ]] || rm -rf "$d"
+    done
+}
+
+is_ours() {  # module loaded from our build
+    [[ -f "$OUT/$1.ko" && -r /sys/module/$1/srcversion ]] &&
+        [[ "$(cat "/sys/module/$1/srcversion")" == "$(modinfo -F srcversion "$OUT/$1.ko")" ]]
+}
+
+running_is_ours() {  # xone_dongle is ours and every loaded xone module is too
+    is_ours xone_dongle || return 1
+    local mod
+    for mod in "${MODS[@]}"; do
+        [[ -d /sys/module/$mod ]] && ! is_ours "$mod" && return 1
+    done
+    return 0
+}
+
+do_swap() {
+    local mod
+    for mod in "${MODS[@]}"; do
+        [[ -d /sys/module/$mod ]] && { rmmod "$mod" || log "rmmod $mod failed"; }
+    done
+    modprobe xone_dongle
+}
+
+check_stock() {
+    local now base
+    now=$(rpm -q --qf '%{VERSION}' kmod-xone 2>/dev/null)
+    base=$(cat "$ETC/stock-baseline" 2>/dev/null)
+    if [[ -n "$base" && "$now" != "$base" ]]; then
+        log "WARNING: Bazzite's kmod-xone changed ($base -> $now). Check whether it has the" \
+            "warm-reset fixes (ublue-os/bazzite#6526); if so, remove this override."
+    fi
+}
+
+case "${1:-}" in
+    load) shift; do_load "$@" ;;
+    build) do_build ;;
+    ensure)
+        check_stock
+        if ! ours_ready; then do_build || exit 0; fi
+        if ! running_is_ours; then log "switching to xone $(pin | cut -c1-8)"; do_swap; fi
+        ;;
+    swap) do_swap ;;
+    status)
+        echo "pinned:   $(pin)"
+        echo "built:    $(built_commit) for $KVER"
+        echo "stock:    $(rpm -q kmod-xone) (baseline $(cat "$ETC/stock-baseline" 2>/dev/null))"
+        if running_is_ours; then echo "running:  upstream build"
+        elif [[ -d /sys/module/xone_dongle ]]; then
+            echo -n "running:  NOT all upstream:"
+            for mod in "${MODS[@]}"; do
+                [[ -d /sys/module/$mod ]] && { is_ours "$mod" && echo -n " $mod=ours" || echo -n " $mod=stock"; }
+            done; echo
+        else echo "running:  not loaded"; fi
+        ;;
+    *) echo "usage: $0 load MOD|build|ensure|swap|status" >&2; exit 2 ;;
+esac

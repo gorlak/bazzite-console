@@ -18,4 +18,4 @@ Run `./install.sh` to apply every topic, or a topic's own `install.sh` for just 
 | Topic | What it covers |
 |---|---|
 | [`cec/`](cec/) | HDMI-CEC: console-style power sync with the TV and receiver, Xbox button switches input |
-| [`controller/`](controller/) | Xbox controller dropping after resume: hub removed, xone driver research, fallbacks |
+| [`controller/`](controller/) | Xbox controller dropping after resume/reboot: hub removed, upstream xone build until Bazzite ships the fixes |

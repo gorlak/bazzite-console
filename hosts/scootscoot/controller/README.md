@@ -4,12 +4,16 @@ Xbox Wireless Controller through the **Xbox Wireless Adapter for Windows**
 (`045e:02e6`, "XBOX ACC", rev 1.00), driven by the out-of-tree **xone** driver
 (`xone_dongle` / `xone_gip`). InputPlumber manages the controller for Steam.
 
-Nothing to install yet: the fix so far is physical (see below). Hardware and versions
-are in [`../inventory.md`](../inventory.md).
+`install.sh` replaces Bazzite's xone with an upstream build (below);
+`install.sh --remove` goes back. Hardware and versions are in
+[`../inventory.md`](../inventory.md).
 
 Target: row K1 in [`BEHAVIOR.md`](../../../BEHAVIOR.md) (reconnects after resume, never
 needs a replug or re-pair). Status 2026-12-22: about nine clean resumes since the
-hub was removed, but **failed after a warm reboot** (below). Not met.
+hub was removed, but **failed after a warm reboot** (below) on Bazzite's xone. With
+the upstream build (Custom xone build): warm reboot with the controller connected
+(the 45.20261221 update) reconnected with no replug, and so did a suspend/resume
+(controller back 2.4 s after wake). Keep watching: the failures were intermittent.
 
 ## Problem
 
@@ -30,44 +34,54 @@ on both machines (same hub, motherboard, adapter and controller).
   The controller was back within ~3 s each time. Keep testing: the other machine
   showed the problem without the hub too.
 
-## Driver status: the bug is still in Bazzite's xone
+## Driver status: the fixes are upstream, but untagged
 
-Checked against this machine's versions: Bazzite `45.20261207`, kernel
-`7.3.6-ogc4.1`, `kmod-xone-1000.0.0.git.1442.85e53359`.
+Re-checked 2026-12-22 (GitHub API). Installed: Bazzite `45.20261217`, kernel
+`7.3.9-ogc1.1`, `kmod-xone-1000.0.0.git.1442.85e53359-2` (built 2026-12-16; spec URL
+OpenGamingCollective/xonedo). The 45.20261207 image had the same version.
 
-Fork tree (GitHub API, 2026-12-08):
+Fork tree:
 
 ```
 medusalix/xone                     original, abandoned
 └─ dlundqvist/xone                 main upstream now (~1000★, active)
-   └─ OpenGamingCollective/xonedo  what Bazzite builds (ublue-os/packages akmods/xone/xone-kmod.spec)
+   └─ OpenGamingCollective/xonedo  what Bazzite builds (now via terrapkg)
       └─ jeanbottein/xonedo        one-person fork with resume fixes (0★)
 ```
 
-- [ublue-os/bazzite#6526](https://github.com/ublue-os/bazzite/issues/6526) (opened
-  2026-12-07, open): **same kmod version, kernel and adapter as here**; a controller
-  is stuck until the dongle is replugged. It asks Bazzite to build from dlundqvist/xone
-  or pick up its fixes.
-- The OGC fork has had no driver fixes since 2026-03-13 (only README / "remove wired
-  support" on 2026-12-07). It is **40 commits behind** dlundqvist/xone.
-- Upstream fixes missing from Bazzite's build:
-  - [dlundqvist/xone#243](https://github.com/dlundqvist/xone/pull/243) (merged
-    2026-12-06): drop a controller that associates but never starts the GIP handshake,
-    so it reconnects on its own instead of being stuck until the dongle is replugged.
-  - #248 (ignore association requests for other stations), #244 (suspend during
-    firmware load).
-  - [#226](https://github.com/dlundqvist/xone/issues/226) (closed 2026-10-04): "OG
-    wireless dongle repeatedly reconnect on boot and wakeup from sleep, unplug/replug
-    stops the loop". That is this symptom on this adapter model.
-- Still open upstream: [dlundqvist/xone#225](https://github.com/dlundqvist/xone/pull/225),
-  "full firmware load after mt76 warm reset". It covers a dongle that stays powered
-  through suspend ("warm"), whose firmware reload stalls with -71/-110/-121 until
-  replugged.
+- [ublue-os/bazzite#6526](https://github.com/ublue-os/bazzite/issues/6526) (open):
+  asks Bazzite to build from dlundqvist/xone. Bazzite's reply (2026-12-07): the
+  package now comes from terrapkg, built from the OGC xonedo branch, moving from
+  xone 0.5.7 to "the latest tagged xone release", **0.5.8**.
+- **Moving to the OGC fork doesn't bring the fixes.** OGC's `v0.5.8-ogc1` is
+  dlundqvist's `v0.5.8` (2026-03-13) plus "remove wired support" and a README.
+  dlundqvist `master` is **89 commits past v0.5.8**, with no newer tag, so a build of
+  "the latest tag" gets none of them. An upstream maintainer said on 2026-12-17 that
+  there's no release date yet; `xone-dkms-git` (master) is what other distros use.
+- Fixes in dlundqvist `master` since v0.5.8 that matter here:
+  - [#225](https://github.com/dlundqvist/xone/pull/225) (merged 2026-12-17) "full
+    firmware load after mt76 warm reset", plus "stop the MAC and drain RX before a
+    warm firmware reset" (12-15), #272/#267 (firmware restart after reset). Warm
+    reset is exactly the reboot case: the dongle stays powered.
+  - [#243](https://github.com/dlundqvist/xone/pull/243) drop clients that never start
+    the GIP handshake; #248 ignore associations for other stations; #244 suspend
+    during firmware load; #258 ignore associations right after the radio starts.
+  - "remove auto pairing when the dongle is connected" (2026-12-17): likely why the
+    dongle is left in pairing mode (flashing) here.
+- [dlundqvist/xone#227](https://github.com/dlundqvist/xone/issues/227) (open):
+  **"Reboot with a connected controller breaks dongle init … shutdown skips power-off
+  on SYSTEM_RESTART"**. Same adapter (`045e:02e6`), AMD chipset xHCI, no hub,
+  xone 0.5.8: our 2026-12-22 failure. Workaround reported there: unload `xone_dongle`
+  just before reboot so the controller is powered off first. On 2026-12-17 a reporter
+  said master (51 commits past 0.5.8) fixed it for them with workarounds removed.
+- [dlundqvist/xone#226](https://github.com/dlundqvist/xone/issues/226) (closed
+  2026-10-04): "OG wireless dongle repeatedly reconnect on boot and wakeup from
+  sleep, unplug/replug stops the loop".
+- Also upstream, 2026-12-22: "0.5.8 doesn't build on Linux 7.4" (#273/#274). Bazzite
+  will need something newer than 0.5.8 once it moves to 7.4, which may force a tag.
 - [jeanbottein/xonedo `26fc93f`](https://github.com/jeanbottein/xonedo/issues/33)
-  (2026-12-07): reset the dongle after resume unless a pad is already connected
-  (reported: 19 resumes, no deaf dongle). Evidence for a fix, not a fork to switch to.
-- The OGC fork *does* have the March resume work (#184 "boot and resume reinit", #185
-  "sleep-wake fix"). An older Bazzite image on the other machine wouldn't.
+  (2026-12-07): reset the dongle after resume unless a pad is already connected.
+  Evidence for a fix, not a fork to switch to.
 
 ## Stuck after a warm reboot (2026-12-22)
 
@@ -91,9 +105,11 @@ cut**. That rules out the sleep-hook option below.
 
 ## Options if drops come back
 
-1. **Wait for Bazzite** to rebuild xone from dlundqvist/xone: watch #6526 and add
-   versions and symptoms there. Building the kmod ourselves (Secure Boot signing,
-   every kernel update) isn't worth it.
+1. **Wait for Bazzite** to ship a build with dlundqvist `master` or a tag after 0.5.8:
+   watch #6526 and dlundqvist's tags, and add versions and symptoms to #6526. Done in
+   the meantime: **Custom xone build** above. Building the kmod ourselves (Secure Boot signing,
+   every kernel update) isn't worth it. (Revised 2026-12-22: Secure Boot is off and
+   the headers ship in the image, so building is easy; see Custom xone build.)
 2. ~~**Sleep hook** that resets the dongle after resume.~~ Ruled out 2026-12-22: a
    USB reset and a deauthorize/re-probe both left the stuck dongle stuck.
    Upstream notes that a warm reset can itself stall, which is what #225 is about.
@@ -101,18 +117,54 @@ cut**. That rules out the sleep-hook option below.
    switching (`uhubctl` lists supported models), and cut its power from a boot and
    resume hook. That's what the replug does. (The old VIA hub caused the -71 resets;
    use a different one.)
-4. **Not ErP:** the BIOS "ErP Ready" setting cuts USB power only in S4/S5 (off,
+4. **Unload `xone_dongle` before reboot/poweroff** (workaround from #227): a shutdown
+   unit with `ExecStop=modprobe -r xone_gip_gamepad xone_dongle`, so the controller
+   is powered off before the dongle goes through a warm reset. Covers reboot only,
+   not resume. Untested here.
+5. **Not ErP:** the BIOS "ErP Ready" setting cuts USB power only in S4/S5 (off,
    hibernate), not in suspend (S3).
+
+## Custom xone build (from 2026-12-22)
+
+Bazzite's `kmod-xone` is xone 0.5.8 and won't get the warm-reset fixes until upstream
+tags a newer release and Bazzite builds it (see Driver status). Until then we run
+upstream dlundqvist/xone `master`, pinned to the commit in [`xone-commit`](xone-commit).
+
+- `bin/xone-override` (→ `/usr/local/bin`) builds the pinned commit against the
+  running kernel's headers (shipped in the Bazzite image; Secure Boot is off, so the
+  unsigned module loads). Source in `/var/lib/xone-override/src`, modules in
+  `/var/lib/xone-override/<kernel>/`. Takes ~3 s.
+- `modprobe.d/xone-override.conf`: `install` rules so loading any xone module loads
+  our build when one exists for this kernel. Otherwise, or if anything fails, it falls
+  back to the stock module. `xone_wired` isn't loaded: wired pads stay on `xpad`.
+- No automatic rebuild. After a Bazzite update with a new kernel there's no build for
+  it, so the stock driver loads (the old behaviour, bug included) until you re-run
+  `./install.sh`.
+- `xone-stock-baseline`: Bazzite's `kmod-xone` version when we pinned. When Bazzite
+  ships a different one, `install.sh` prints a WARNING.
+- SELinux: udev's `modprobe` runs as `kmod_t`, which may only load files labelled
+  `modules_object_t`, so `install.sh` adds a `semanage fcontext` rule for
+  `/var/lib/xone-override` and the build relabels its output. Without it, the first
+  install (2026-12-22) loaded our `xone_gip`/`xone_dongle` from the sudo shell but
+  udev's later load of `xone_gip_gamepad` was denied (`avc: denied { module_load }`),
+  and the stock gamepad module loaded on top of our bus module. Client modules now
+  refuse to fall back to stock while our `xone_gip` is loaded.
+- Status: `sudo xone-override status`. Logs: `journalctl -t xone-override`.
+
+**When to remove it:** once Bazzite's `kmod-xone` is built from a dlundqvist tag
+after 0.5.8 or a `master` commit that includes #225. Watch
+[bazzite#6526](https://github.com/ublue-os/bazzite/issues/6526) and
+[dlundqvist/xone tags](https://github.com/dlundqvist/xone/tags). Then run
+`./install.sh --remove`, delete this section and the files above, and test a warm
+reboot with the controller connected.
+
+**To move the pin:** put a new commit in `xone-commit`, run `./install.sh`, test.
 
 ## After each Bazzite update
 
-Check whether xone changed:
-
-```
-rpm -q kmod-xone          # was 1000.0.0.git.1442.85e53359-2
-```
-
-If it did, look at #6526, and drop anything above that the new build makes redundant.
+Run `./install.sh` (builds for the new kernel and switches over; the controller drops
+once). If it prints a WARNING that `kmod-xone` changed, check #6526 and the new
+version's base, and remove the override if the fixes are in.
 
 ## When it drops
 
