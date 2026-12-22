@@ -8,8 +8,8 @@ Nothing to install yet: the fix so far is physical (see below). Hardware and ver
 are in [`../inventory.md`](../inventory.md).
 
 Target: row K1 in [`BEHAVIOR.md`](../../../BEHAVIOR.md) (reconnects after resume, never
-needs a replug or re-pair). Status 2026-12-08: met on two resumes since the hub was
-removed; still watching.
+needs a replug or re-pair). Status 2026-12-22: about nine clean resumes since the
+hub was removed, but **failed after a warm reboot** (below). Not met.
 
 ## Problem
 
@@ -69,15 +69,39 @@ medusalix/xone                     original, abandoned
 - The OGC fork *does* have the March resume work (#184 "boot and resume reinit", #185
   "sleep-wake fix"). An older Bazzite image on the other machine wouldn't.
 
+## Stuck after a warm reboot (2026-12-22)
+
+- Rebooted into the UEFI setup (`systemctl reboot --firmware-setup`) and back.
+  Bazzite 45.20261217, `kmod-xone` unchanged. No suspend involved.
+- The dongle enumerated and `xone_dongle` bound to it, but the controller never
+  connected: controller light flashing, dongle light **off**, no `gip0.0` client.
+- `sudo usbreset 045e:02e6` (USB port reset): no change.
+- Deauthorize/reauthorize `5-2` (`/sys/bus/usb/devices/5-2/authorized` 0 then 1,
+  which makes the driver re-probe as if unplugged): no change, dongle light still off.
+- **Physical replug fixed it**, with no re-pair needed: the controller connected 7 s
+  after the dongle came back.
+- Afterwards the dongle light kept flashing with the controller working: the dongle
+  was left in pairing mode (`/sys/bus/usb/devices/5-2:1.0/pairing` = `1`). Harmless;
+  `echo 0 | sudo tee /sys/bus/usb/devices/5-2:1.0/pairing` turns it off.
+- Log: `~/xone-bad.log` (captured before the resets).
+
+Takeaways: a warm reboot is a trigger too (the dongle stays powered, so it never
+resets). And the stuck state survives both software resets, so it needs a **power
+cut**. That rules out the sleep-hook option below.
+
 ## Options if drops come back
 
 1. **Wait for Bazzite** to rebuild xone from dlundqvist/xone: watch #6526 and add
    versions and symptoms there. Building the kmod ourselves (Secure Boot signing,
    every kernel update) isn't worth it.
-2. **Sleep hook** that resets the dongle after resume (unbind/rebind `5-2` or reload
-   `xone_dongle`). Untested here. Upstream notes that a warm reset can itself stall,
-   which is what #225 is about.
-3. **Not ErP:** the BIOS "ErP Ready" setting cuts USB power only in S4/S5 (off,
+2. ~~**Sleep hook** that resets the dongle after resume.~~ Ruled out 2026-12-22: a
+   USB reset and a deauthorize/re-probe both left the stuck dongle stuck.
+   Upstream notes that a warm reset can itself stall, which is what #225 is about.
+3. **Switchable USB power:** put the dongle on a hub that supports per-port power
+   switching (`uhubctl` lists supported models), and cut its power from a boot and
+   resume hook. That's what the replug does. (The old VIA hub caused the -71 resets;
+   use a different one.)
+4. **Not ErP:** the BIOS "ErP Ready" setting cuts USB power only in S4/S5 (off,
    hibernate), not in suspend (S3).
 
 ## After each Bazzite update
