@@ -184,9 +184,11 @@ do_on() {
         fi
         ctl --to $AUDIO --system-audio-mode-request phys-addr="$pa"
         sleep 2
+        # Retry only on a clear "standby": while it boots the Marantz often
+        # doesn't answer at all (2026-12-22 resume: no replies, woke fine).
         after=$(power_state $AUDIO)
-        [[ "$after" == on || "$after" == to-on ]] && break
-        log "receiver didn't wake (${after:-no reply}), attempt $attempt of 3"
+        [[ "$after" == standby ]] || break
+        log "receiver still in standby, attempt $attempt of 3"
     done
     # The Marantz takes ~15s to boot, reports "on" before it's ready, and
     # flaps our HDMI link (cecd reconfigures the adapter each time) while it

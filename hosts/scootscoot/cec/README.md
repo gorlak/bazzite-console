@@ -86,7 +86,8 @@ Logs: `journalctl --user -u cec-guide-switch`.
   woke): cecd resets the address to `f.f.f.f` the moment it's set while there's no
   EDID, so the messages went out unaddressed. With HDMI down, `cec-power` now stops
   cecd for the wake (as root via `systemctl --user -M <user>@`), checks that the
-  receiver reports on, retries up to 3 times, and starts cecd again when done.
+  receiver isn't still reporting standby (no reply counts as waking: it often doesn't
+  answer while booting), retries up to 3 times, and starts cecd again when done.
   Verified run as the user on 2026-12-22; the boot/resume path (root) is still to
   confirm. Log lines: `HDMI down: stopped cecd` … `started cecd again`.
 - **`/dev/cec0` missing after resume** (2026-12-09): the driver's probe timed out
