@@ -1,6 +1,8 @@
 [Unit]
 Description=CEC: wake TV/receiver at boot, standby at poweroff
 After=pulse8-cec-inputattach@ttyACM0.service
+# Hardware setup may mask inputattach; run after it so cec-power can undo that.
+After=bazzite-hardware-setup.service
 
 [Service]
 # exec, not oneshot: "on" takes ~30s (receiver re-announces) and must not

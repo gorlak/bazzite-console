@@ -91,6 +91,15 @@ Logs: `journalctl --user -u cec-guide-switch`.
   `Restart=always` didn't help. `cec-power` now restarts inputattach if `/dev/cec0`
   hasn't appeared after 8 s, and resets the adapter on USB (`usbreset 2548:1002`) if
   that doesn't bring it back either.
+- **CEC dead after a Bazzite update** (2026-12-19 → 12-22): the 45.20261217 update
+  re-ran `/usr/libexec/bazzite-hardware-setup`, which on desktop PCs runs
+  `systemctl mask pulse8-cec-inputattach@.service` whatever `ujust cec-mode` says.
+  The running copy kept going until the first sleep, then couldn't restart, so
+  every wake after that failed (`/dev/cec0 missing`). Its timeouts also delayed
+  each sleep by ~30 s. `cec-power` now unmasks it when it finds it masked (log line
+  `was masked (Bazzite hardware setup), unmasking`), the boot unit runs after
+  `bazzite-hardware-setup.service`, and `install.sh` unmasks it too. Worth
+  reporting to Bazzite: the mask should respect `CEC_MODE=native`.
 - **Whole CEC bus dead** (noticed 2026-12-11: no CEC at all, not even Apple TV volume
   to the Marantz). Only a full power cut of everything, PC and TV mains included,
   fixed it. Likely cause: the adapter wedged on that 12-09 resume (probe timeout

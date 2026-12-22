@@ -19,6 +19,8 @@ sudo install -D -m644 systemd/pulse8-cec-inputattach@.service.d/10-restart.conf 
     /etc/systemd/system/pulse8-cec-inputattach@.service.d/10-restart.conf
 sudo install -m644 systemd/cec-power-boot.service systemd/cec-power-sleep.service \
     systemd/cec-power-resume.service /etc/systemd/system/
+# Bazzite's hardware setup masks this after some updates; see cec-power.
+sudo systemctl unmask pulse8-cec-inputattach@.service
 sudo systemctl daemon-reload
 sudo systemctl enable cec-power-boot.service cec-power-sleep.service cec-power-resume.service
 
@@ -26,6 +28,7 @@ install -D -m644 systemd/user/cec-guide-switch.service ~/.config/systemd/user/ce
 systemctl --user daemon-reload
 systemctl --user enable cec-guide-switch.service
 systemctl --user restart cec-guide-switch.service
+[[ -e /dev/cec0 ]] || sudo systemctl restart pulse8-cec-inputattach@ttyACM0.service
 busctl --user call com.steampowered.CecDaemon1 /com/steampowered/CecDaemon1/Daemon \
     com.steampowered.CecDaemon1.Config1 Reload 2>/dev/null || true
 echo "Installed."

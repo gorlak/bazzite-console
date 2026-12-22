@@ -87,8 +87,21 @@ wait_dev() {
     return 1
 }
 
+# Bazzite's hardware setup (bazzite-hardware-setup, re-run after updates that
+# bump its version) masks pulse8-cec-inputattach@ on desktop PCs regardless
+# of `ujust cec-mode native`. Masked, it can't restart after resume and CEC
+# is dead until unmasked (2026-12-19 update). Undo it (root only).
+unmask_inputattach() {
+    [[ "$(systemctl is-enabled pulse8-cec-inputattach@.service 2>/dev/null)" == masked ]] || return 0
+    [[ $EUID -eq 0 ]] || { log "pulse8-cec-inputattach@ is masked (needs root to fix)"; return 0; }
+    log "pulse8-cec-inputattach@ was masked (Bazzite hardware setup), unmasking"
+    systemctl unmask pulse8-cec-inputattach@.service
+    [[ -e "$DEV" ]] || systemctl restart "$INPUTATTACH" 2>/dev/null
+}
+
 wait_ready() {
     local i
+    unmask_inputattach
     if ! wait_dev 16; then
         # After resume the driver's probe sometimes times out (pulse8-cec
         # error -110) and inputattach sits there without a device. Kick it.
