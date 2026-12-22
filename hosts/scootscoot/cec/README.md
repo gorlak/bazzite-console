@@ -10,7 +10,7 @@ Rows from [`BEHAVIOR.md`](../../../BEHAVIOR.md), as of 2026-12-08:
 
 | Row | Status | How |
 |---|---|---|
-| P1 boot | verified again 2026-12-12 (off ~1 min). Boot with HDMI down: fix in place, **not exercised yet** (Notes) | `cec-power-boot` → `cec-power on` |
+| P1 boot | verified with HDMI up. With HDMI down: failed 2026-12-22, fixed, **retest** (Notes) | `cec-power-boot` → `cec-power on` |
 | P2 resume | verified | `cec-power-resume` → `cec-power on` |
 | P3 sleep | verified | `cec-power-sleep` → `cec-power off` |
 | P4 shut down | verified | `cec-power-boot` stop → `cec-power shutdown`; stays off since the adapter fix (X4) |
@@ -82,10 +82,13 @@ Logs: `journalctl --user -u cec-guide-switch`.
   12-08). The Marantz in standby often doesn't pass HDMI hotplug through, so there's
   no EDID and no physical address. cecd then resets the adapter to `f.f.f.f`, and
   without an address nothing can be sent. `cec-power` now falls back to `1.5.0.0`
-  (`FALLBACK_PA`) and re-checks the address before each message. Setting that address
-  by hand woke both devices, but the retest boot had HDMI up, so the script's own
-  fallback hasn't run yet. When it does, `journalctl -b -u cec-power-boot` shows
-  `no HDMI connection, configuring adapter as 1.5.0.0`.
+  (`FALLBACK_PA`). That alone wasn't enough (2026-12-22 boot: fallback ran, nothing
+  woke): cecd resets the address to `f.f.f.f` the moment it's set while there's no
+  EDID, so the messages went out unaddressed. With HDMI down, `cec-power` now stops
+  cecd for the wake (as root via `systemctl --user -M <user>@`), checks that the
+  receiver reports on, retries up to 3 times, and starts cecd again when done.
+  Verified run as the user on 2026-12-22; the boot/resume path (root) is still to
+  confirm. Log lines: `HDMI down: stopped cecd` … `started cecd again`.
 - **`/dev/cec0` missing after resume** (2026-12-09): the driver's probe timed out
   (`pulse8-cec ... error -110`) and inputattach stayed up without a device, so
   `Restart=always` didn't help. `cec-power` now restarts inputattach if `/dev/cec0`

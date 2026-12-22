@@ -121,6 +121,7 @@ wait_ready() {
     if hdmi_edid >/dev/null; then
         for i in $(seq 1 16); do configured && return 0; sleep 0.5; done
     fi
+    pause_cecd
     self_configure
 }
 
@@ -132,23 +133,61 @@ lock() {
     flock -w 60 9 || log "lock timeout, continuing"
 }
 
+# cecd (a user service) resets the adapter to f.f.f.f whenever it can't read
+# an EDID, i.e. while the receiver is in standby and HDMI is down. It does so
+# the moment we set an address, so our wake messages went out unaddressed and
+# were ignored (2026-12-22). Stop cecd for the wake; start it again at the end.
+CECD_PAUSED_USER=
+pause_cecd() {
+    [[ -z "$CECD_PAUSED_USER" ]] || return 0
+    hdmi_edid >/dev/null && return 0
+    local u; u=$(ps -o user= -C cecd 2>/dev/null | head -1 | tr -d ' ')
+    [[ -n "$u" ]] || return 0
+    if [[ $EUID -eq 0 ]]; then
+        systemctl --user -M "$u@" stop cecd.service || return 0
+    elif [[ "$u" == "$(id -un)" ]]; then
+        systemctl --user stop cecd.service || return 0
+    else
+        return 0
+    fi
+    CECD_PAUSED_USER=$u
+    log "HDMI down: stopped cecd ($u) for the wake"
+}
+
+resume_cecd() {
+    [[ -n "$CECD_PAUSED_USER" ]] || return 0
+    if [[ $EUID -eq 0 ]]; then
+        systemctl --user -M "$CECD_PAUSED_USER@" start cecd.service
+    else
+        systemctl --user start cecd.service
+    fi
+    log "started cecd again"
+    CECD_PAUSED_USER=
+}
+
 do_on() {
     wait_ready || exit 1
     lock
-    local pa; pa=$(phys_addr)
-    local receiver; receiver=$(power_state $AUDIO)
-    log "waking TV and receiver (receiver: ${receiver:-?}), active source $pa"
-    ensure_configured
-    ctl --to $TV --image-view-on
-    sleep 0.5
-    ensure_configured
-    ctl --to $BROADCAST --active-source phys-addr="$pa"
-    if [[ "$receiver" == on ]]; then
-        log "done (receiver was already on)"
-        return
-    fi
-    ensure_configured
-    ctl --to $AUDIO --system-audio-mode-request phys-addr="$pa"
+    local attempt pa receiver after
+    for attempt in 1 2 3; do
+        pause_cecd
+        ensure_configured
+        pa=$(phys_addr)
+        receiver=$(power_state $AUDIO)
+        log "waking TV and receiver (receiver: ${receiver:-no reply}), active source $pa"
+        ctl --to $TV --image-view-on
+        sleep 0.5
+        ctl --to $BROADCAST --active-source phys-addr="$pa"
+        if [[ "$receiver" == on ]]; then
+            log "done (receiver was already on)"
+            return
+        fi
+        ctl --to $AUDIO --system-audio-mode-request phys-addr="$pa"
+        sleep 2
+        after=$(power_state $AUDIO)
+        [[ "$after" == on || "$after" == to-on ]] && break
+        log "receiver didn't wake (${after:-no reply}), attempt $attempt of 3"
+    done
     # The Marantz takes ~15s to boot, reports "on" before it's ready, and
     # flaps our HDMI link (cecd reconfigures the adapter each time) while it
     # comes up. Re-announce a couple of times after it settles so it lands on
@@ -177,6 +216,7 @@ do_off() {
     fi
 }
 
+trap resume_cecd EXIT
 case "${1:-}" in
     on|switch) do_on ;;
     off) do_off ;;
