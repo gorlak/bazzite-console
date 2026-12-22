@@ -100,8 +100,9 @@ Logs: `journalctl --user -u cec-guide-switch`.
   The running copy kept going until the first sleep, then couldn't restart, so
   every wake after that failed (`/dev/cec0 missing`). Its timeouts also delayed
   each sleep by ~30 s. `cec-power` now unmasks it when it finds it masked (log line
-  `was masked (Bazzite hardware setup), unmasking`), the boot unit runs after
-  `bazzite-hardware-setup.service`, and `install.sh` unmasks it too. Worth
+  `was masked (Bazzite hardware setup), unmasking`), and `install.sh` unmasks it
+  too. (The boot unit briefly waited for `bazzite-hardware-setup.service`; dropped
+  because it delayed the wake ~3.5 s and the per-run check already covers it.) Worth
   reporting to Bazzite: the mask should respect `CEC_MODE=native`.
 - **Whole CEC bus dead** (noticed 2026-12-11: no CEC at all, not even Apple TV volume
   to the Marantz). Only a full power cut of everything, PC and TV mains included,
