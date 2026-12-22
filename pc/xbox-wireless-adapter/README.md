@@ -1,4 +1,4 @@
-# scootscoot: Xbox controller
+# Xbox Wireless Adapter: controller drops after resume or reboot
 
 Xbox Wireless Controller through the **Xbox Wireless Adapter for Windows**
 (`045e:02e6`, "XBOX ACC", rev 1.00), driven by the out-of-tree **xone** driver
@@ -6,11 +6,11 @@ Xbox Wireless Controller through the **Xbox Wireless Adapter for Windows**
 
 `install.sh` replaces Bazzite's xone with an upstream build (see **Current fix**);
 `install.sh --remove` goes back to the stock driver. Hardware and versions are in
-[`../inventory.md`](../inventory.md).
+[scootscoot's `inventory.md`](../../hosts/scootscoot/inventory.md).
 
 ## Status
 
-Target: row K1 in [`BEHAVIOR.md`](../../../BEHAVIOR.md): the controller reconnects
+Target: row K1 in [`BEHAVIOR.md`](../../BEHAVIOR.md): the controller reconnects
 after resume and never needs the dongle replugged or the controller re-paired.
 
 - With Bazzite's xone: about nine clean resumes once the USB hub was removed, but it

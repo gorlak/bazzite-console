@@ -1,14 +1,11 @@
 #!/usr/bin/bash
-# Install scootscoot's controller config: run upstream xone instead of Bazzite's
-# kmod-xone (see README.md). Run as your user; it calls sudo where needed.
+# Run upstream xone instead of Bazzite's kmod-xone for the Xbox Wireless Adapter
+# (see README.md). Run as your user; it calls sudo where needed. Needs no host
+# settings, so it can be run alone as well as from the repo's install.sh.
 #   ./install.sh           install, or re-run after a Bazzite update with a new kernel
 #                          (until then the stock driver loads)
 #   ./install.sh --remove  go back to Bazzite's stock xone
 set -euo pipefail
-if [[ "$(hostname -s)" != scootscoot && "${FORCE:-}" != 1 ]]; then
-    echo "This is scootscoot's config; this machine is $(hostname -s). Set FORCE=1 to override." >&2
-    exit 1
-fi
 cd "$(dirname "$(readlink -f "$0")")"
 
 if [[ "${1:-}" == --remove ]]; then
@@ -27,12 +24,12 @@ sudo install -D -m644 xone-commit /etc/xone-override/commit
 sudo install -D -m644 xone-stock-baseline /etc/xone-override/stock-baseline
 sudo install -D -m644 modprobe.d/xone-override.conf /etc/modprobe.d/xone-override.conf
 # SELinux: let udev's modprobe load modules from our build directory.
-sudo semanage fcontext -a -t modules_object_t '/var/lib/xone-override(/.*)?' 2>/dev/null ||
+sudo semanage fcontext -a -t modules_object_t '/var/lib/xone-override(/.*)?' &>/dev/null ||
     sudo semanage fcontext -m -t modules_object_t '/var/lib/xone-override(/.*)?'
 [[ -d /var/lib/xone-override ]] && sudo restorecon -R /var/lib/xone-override
 sudo /usr/local/bin/xone-override ensure
 # The first install loaded a stock client module (SELinux denial, 2026-12-22):
 # make sure everything that's loaded is ours.
-sudo /usr/local/bin/xone-override status | grep -q 'running:  upstream build' ||
+grep -q 'running:  upstream build' <<<"$(sudo /usr/local/bin/xone-override status)" ||
     sudo /usr/local/bin/xone-override swap
 sudo /usr/local/bin/xone-override status

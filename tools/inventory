@@ -87,7 +87,7 @@ for d in /sys/bus/usb/devices/*; do
 done
 if [[ -n $found ]]; then
     # The pulse8-cec driver logs firmware at probe; stored settings only with its
-    # dynamic debug on (see hosts/*/cec/README.md), or read via tools/pulse8-config.
+    # dynamic debug on (see pc/pulse-eight-cec-adapter/README.md), or read via tools/pulse8-config.
     fwlog=$(journalctl -b -k --no-pager -o cat 2>/dev/null | grep -E '^pulse8-cec .*: (Firmware|Autonomous|Auto Power|Primary device|Logical address ACK|Physical address|OSD name)' | sed 's/^pulse8-cec [^:]*: //' | awk '!seen[$0]++' | tail -8)
     if [[ -n $fwlog ]]; then
         printf '\nFrom the kernel log this boot:\n\n'

@@ -13,6 +13,11 @@
 # resume), so we do it here with explicit waits.
 set -u
 
+# Per-host settings (CEC_FALLBACK_PA, CEC_LOGICAL_ADDRESS, CEC_TTY), from hosts/<host>/host.conf.
+HOST_CONF=${HOST_CONF:-/etc/bazzite-console/host.conf}
+# shellcheck source=/dev/null
+[[ -r "$HOST_CONF" ]] && . "$HOST_CONF"
+
 # The adapter's /dev/cecN. Usually cec0, but if anything still holds the old
 # node open when the adapter re-attaches after resume it comes back as cec1
 # (2026-12-22). Found by driver name; CEC_DEV overrides.
@@ -21,11 +26,11 @@ LOCK=/dev/shm/cec-power.lock
 TV=0
 AUDIO=5
 BROADCAST=15
-# Our address behind the receiver (Marantz input 5). Used when HDMI isn't
-# connected: with the receiver in standby it often doesn't pass hotplug/EDID
-# through, so there's no EDID to read our address from until it's awake.
-FALLBACK_PA=${CEC_FALLBACK_PA:-1.5.0.0}
-INPUTATTACH=pulse8-cec-inputattach@ttyACM0.service
+# Our physical address, used when HDMI isn't connected: with the receiver in
+# standby it may not pass hotplug/EDID through, so there's no EDID to read it
+# from until the receiver is awake. Without it, nothing can be sent then.
+FALLBACK_PA=${CEC_FALLBACK_PA:-}
+INPUTATTACH=pulse8-cec-inputattach@${CEC_TTY:-ttyACM0}.service
 ADAPTER_USB=2548:1002
 
 log() { echo "cec-power: $*"; }
@@ -61,15 +66,20 @@ configured() {
 # cecd isn't running (early boot, late shutdown) or can't work out an address
 # (no HDMI: cecd then resets the address to f.f.f.f and nothing can be sent).
 self_configure() {
-    local edid
+    # Same device type as cecd uses (host.conf CEC_LOGICAL_ADDRESS): record,
+    # playback, tuner or audio, which are also cec-ctl's option names.
+    local type="--${CEC_LOGICAL_ADDRESS:-record}" edid
     if edid=$(hdmi_edid); then
         log "configuring adapter from $edid"
-        timeout 15 cec-ctl -d "$DEV" --record --osd-name "$(hostname -s)" \
+        timeout 15 cec-ctl -d "$DEV" "$type" --osd-name "$(hostname -s)" \
             --phys-addr-from-edid "$edid" >/dev/null 2>&1
-    else
+    elif [[ -n "$FALLBACK_PA" ]]; then
         log "no HDMI connection, configuring adapter as $FALLBACK_PA"
-        timeout 15 cec-ctl -d "$DEV" --record --osd-name "$(hostname -s)" \
+        timeout 15 cec-ctl -d "$DEV" "$type" --osd-name "$(hostname -s)" \
             --phys-addr "$FALLBACK_PA" >/dev/null 2>&1
+    else
+        log "no HDMI connection and no CEC_FALLBACK_PA in $HOST_CONF"
+        return 1
     fi
     local i
     for i in $(seq 1 10); do configured && return 0; sleep 0.3; done

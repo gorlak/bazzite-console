@@ -1,4 +1,4 @@
-# sysadmin-bazzite
+# bazzite-console
 
 Configuration for [Bazzite](https://bazzite.gg) PCs that sit under a TV in Steam game
 mode, set up to behave like a game console:
@@ -11,15 +11,15 @@ mode, set up to behave like a game console:
 - The Xbox Wireless Adapter keeps working across suspend and reboot.
 
 This is one person's setup for specific hardware, shared in case the findings help
-someone else. The scripts check the hostname and won't run on another machine without
-`FORCE=1`. Read them before adapting them to your own hardware.
+someone else. The installer picks the host config matching the machine's hostname and
+won't install another host's config without `FORCE=1`. Read them before adapting them to your own hardware.
 
 ## Findings that may be useful elsewhere
 
-Details, logs and dates are in the topic READMEs.
+Details, logs and dates are in the component READMEs.
 
 **HDMI-CEC with a Pulse-Eight USB adapter on Bazzite**
-([`hosts/scootscoot/cec`](hosts/scootscoot/cec/))
+([`pc/pulse-eight-cec-adapter`](pc/pulse-eight-cec-adapter/))
 
 - **TV turns itself back on ~30 s after shutdown:** the Pulse-Eight adapter's own
   EEPROM had *autonomous mode* and *auto power on* enabled. Neither the kernel driver
@@ -40,7 +40,7 @@ Details, logs and dates are in the topic READMEs.
   adapter comes back as `/dev/cec1`.
 
 **Xbox Wireless Adapter (xone) on Bazzite**
-([`hosts/scootscoot/controller`](hosts/scootscoot/controller/))
+([`pc/xbox-wireless-adapter`](pc/xbox-wireless-adapter/))
 
 - Bazzite's `kmod-xone` (as of 2026-12) is xone 0.5.8, which predates the upstream
   warm-reset and reboot fixes. A dongle left powered through a reboot can get stuck
@@ -55,45 +55,71 @@ Details, logs and dates are in the topic READMEs.
 
 ```
 BEHAVIOR.md                  desired behavior, the same for every host
+pc/<brand>-<device>/         hardware in the PC that we install code for
+  README.md                  what it does, why, and what was found
+  install.sh                 installs it, with settings from the host's host.conf
+  ...                        scripts, units, config files
+av/<brand>-<device>.md       TVs and receivers: general CEC notes, then per-model quirks
+install.sh                   installs hosts/$HOST (default: this machine's hostname)
 hosts/<hostname>/            one directory per machine
-  README.md                  hardware summary and a table of topics
+  README.md                  hardware, CEC topology, behavior status table
+  host.conf                  the components it uses and their per-host settings
   inventory.md               hardware and software versions (tools/inventory)
-  install.sh                 runs every topic's install.sh
-  <topic>/                   e.g. cec/, controller/
-    README.md                what it does, why, and what was found
-    install.sh               installs just this topic
-    ...                      scripts, units, config files
-tools/                       hardware utilities that aren't tied to a host
+tools/                       hardware utilities run by hand
 ```
 
 [`BEHAVIOR.md`](BEHAVIOR.md) describes what every machine should do as states and
-transitions, independent of the hardware. Each topic README maps those rows to its
-implementation and records which ones have been verified on the real hardware.
+transitions, independent of the hardware. Each host README maps those rows to the
+implementation and records which ones have been verified on its hardware.
 
 ## Hosts
 
-| Host | Hardware | Topics |
+| Host | TV and receiver | PC components |
 |---|---|---|
-| [`scootscoot`](hosts/scootscoot/) | LG TV, Marantz CINEMA 60, Pulse-Eight CEC adapter, Xbox Wireless Adapter | [`cec`](hosts/scootscoot/cec/), [`controller`](hosts/scootscoot/controller/) |
-| *(second machine)* | Sony TV, Denon receiver | not added yet |
+| [`scootscoot`](hosts/scootscoot/) | [LG TV](av/lg-tv.md), [Marantz CINEMA 60](av/marantz-receiver.md) | [Pulse-Eight](pc/pulse-eight-cec-adapter/), [Xbox Wireless Adapter](pc/xbox-wireless-adapter/) |
+| piston | Sony TV, Denon receiver | Pulse-Eight, Xbox Wireless Adapter. Not added yet |
 
-Hosts are kept separate on purpose, because their TVs, receivers and adapters differ.
-Shared pieces will move into a common directory once a second host shows what really
-is shared.
+The components are the same on both machines; what differs per host (physical
+address, logical address type) is in its `host.conf`.
+
+## Requirements
+
+Everything the scripts use ships in the Bazzite image (tested on `bazzite-deck:stable`
+45.20261221). No layered packages, `-dx` image, Homebrew (`ujust bazzite-cli`) or
+containers are needed; the compiler, `make`, `git` and kernel headers used to build
+xone are part of the base image. Beyond that:
+
+- **CEC:** run `ujust cec-mode native` once, as your user, not with sudo. The CEC
+  device is opened through the desktop session's device access, so no group is needed.
+- **`tools/pulse8-config`:** needs the serial port, so your user must be in `dialout`.
+  On Bazzite the group is defined in `/usr/lib/group`, so copy its line into
+  `/etc/group` first:
+  `grep '^dialout:' /usr/lib/group | sudo tee -a /etc/group && sudo usermod -aG dialout $USER`,
+  then log out and back in.
+- **Controller (upstream xone build):** Secure Boot must be off, or the module must
+  be signed with a key you've enrolled; the build doesn't sign it. You also need a
+  network connection the first time `install.sh` runs, to clone dlundqvist/xone.
 
 ## Install
 
-On the machine itself, as your user. The scripts call sudo where needed and refuse to
-run on the wrong hostname.
+On the machine itself, as your user. The scripts call sudo where needed.
 
 ```
-hosts/$(hostname -s)/install.sh          # every topic
-hosts/$(hostname -s)/cec/install.sh      # one topic
+./install.sh                             # hosts/$(hostname -s): host.conf, then its components
+HOST=piston ./install.sh                 # pick the host explicitly (FORCE=1 if it isn't this machine)
+pc/xbox-wireless-adapter/install.sh      # one component (uses the installed host.conf)
 ```
 
-Re-running is safe. Config that should track the repo (such as the `cecd` override) is
-symlinked. Files under `/etc` and `/usr/local` are copied, so re-run the installer
-after changing them.
+Re-running is safe. Everything is copied or generated (nothing is symlinked into the
+repo), so re-run the installer after changing a file or `host.conf`.
+
+To add a host, the easiest way is to open the repo in
+[Claude Code](https://claude.com/claude-code) on the new machine and ask it to set the
+machine up. [`CLAUDE.md`](CLAUDE.md) has the steps, and Claude will ask you to watch
+the TV where it needs to. By hand, follow "Bringing up a new host" in
+[`BEHAVIOR.md`](BEHAVIOR.md): copy `hosts/scootscoot/` to `hosts/<hostname>/`, fill in
+`host.conf` (the physical address comes from `cec-ctl -d /dev/cec0` with the receiver
+on), and replace `inventory.md` with `tools/inventory` output.
 
 ## Tools
 

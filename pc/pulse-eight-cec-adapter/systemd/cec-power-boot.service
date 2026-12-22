@@ -1,6 +1,6 @@
 [Unit]
 Description=CEC: wake TV/receiver at boot, standby at poweroff
-After=pulse8-cec-inputattach@ttyACM0.service
+After=pulse8-cec-inputattach@@CEC_TTY@.service
 
 [Service]
 # exec, not oneshot: "on" takes ~30s (receiver re-announces) and must not
