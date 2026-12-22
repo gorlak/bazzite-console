@@ -12,7 +12,8 @@ mode, set up to behave like a game console:
 
 This is one person's setup for specific hardware, shared in case the findings help
 someone else. The installer picks the host config matching the machine's hostname and
-won't install another host's config without `FORCE=1`. Read them before adapting them to your own hardware.
+won't install another host's config without `FORCE=1`. Read the scripts before
+adapting them to your own hardware.
 
 ## Findings that may be useful elsewhere
 
@@ -22,9 +23,11 @@ Details, logs and dates are in the component READMEs.
 ([`pc/pulse-eight-cec-adapter`](pc/pulse-eight-cec-adapter/))
 
 - **TV turns itself back on ~30 s after shutdown:** the Pulse-Eight adapter's own
-  EEPROM had *autonomous mode* and *auto power on* enabled. Neither the kernel driver
-  nor cecd changes them. [`tools/pulse8-config`](tools/pulse8-config) reads and clears
-  them.
+  EEPROM had *auto power on* (and *autonomous mode*) enabled. cecd never changes them,
+  and the kernel driver writes the EEPROM only with `persistent_config=1`.
+  [`tools/pulse8-config`](tools/pulse8-config) reads and clears them. (The driver does
+  turn autonomous mode on in the adapter's working memory whenever it claims a logical
+  address, so a read while CEC is running always shows it on.)
 - **TV and receiver ignore the PC:** on a bus where all three Playback logical
   addresses are taken, the PC falls back to CEC 2.0 "Backup" addresses, which CEC 1.4
   devices ignore. Using the Record device type works.
@@ -80,7 +83,7 @@ implementation and records which ones have been verified on its hardware.
 | piston | Sony TV, Denon receiver | Pulse-Eight, Xbox Wireless Adapter. Not added yet |
 
 The components are the same on both machines; what differs per host (physical
-address, logical address type) is in its `host.conf`.
+address, logical address type, serial device) is in its `host.conf`.
 
 ## Requirements
 
@@ -91,14 +94,15 @@ xone are part of the base image. Beyond that:
 
 - **CEC:** run `ujust cec-mode native` once, as your user, not with sudo. The CEC
   device is opened through the desktop session's device access, so no group is needed.
-- **`tools/pulse8-config`:** needs the serial port, so your user must be in `dialout`.
+- **`tools/pulse8-config` run by hand** (the installer runs it with sudo): needs the
+  serial port, so your user must be in `dialout`.
   On Bazzite the group is defined in `/usr/lib/group`, so copy its line into
   `/etc/group` first:
   `grep '^dialout:' /usr/lib/group | sudo tee -a /etc/group && sudo usermod -aG dialout $USER`,
   then log out and back in.
 - **Controller (upstream xone build):** Secure Boot must be off, or the module must
   be signed with a key you've enrolled; the build doesn't sign it. You also need a
-  network connection the first time `install.sh` runs, to clone dlundqvist/xone.
+  network connection the first time it's installed, to clone dlundqvist/xone.
 
 ## Install
 
@@ -106,8 +110,8 @@ On the machine itself, as your user. The scripts call sudo where needed.
 
 ```
 ./install.sh                             # hosts/$(hostname -s): host.conf, then its components
-HOST=piston ./install.sh                 # pick the host explicitly (FORCE=1 if it isn't this machine)
-pc/xbox-wireless-adapter/install.sh      # one component (uses the installed host.conf)
+HOST=<name> ./install.sh                 # pick the host explicitly (FORCE=1 if it isn't this machine)
+pc/xbox-wireless-adapter/install.sh      # one component on its own
 ```
 
 Re-running is safe. Everything is copied or generated (nothing is symlinked into the
@@ -128,7 +132,8 @@ on), and replace `inventory.md` with `tools/inventory` output.
   firmware, and the CEC bus. Needs no sudo and leaves out serial numbers. Save it as
   `hosts/<hostname>/inventory.md` on each machine and diff them.
 - [`tools/pulse8-config`](tools/pulse8-config): reads, and with `--disable` turns off,
-  the Pulse-Eight CEC adapter's stored *autonomous mode* and *auto power on*.
+  the Pulse-Eight CEC adapter's stored *autonomous mode* and *auto power on*. The
+  Pulse-Eight installer runs it on every install.
 
 ## License
 

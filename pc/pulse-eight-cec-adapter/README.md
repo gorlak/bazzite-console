@@ -82,8 +82,20 @@ In the order they came up, all on scootscoot unless noted.
   this too). The adapter's own stored settings had *autonomous mode* and *auto power
   on* enabled, so with the PC off the adapter woke the TV and announced itself.
   Disable both in the adapter's EEPROM with
-  [`tools/pulse8-config`](../../tools/pulse8-config). This is stored in the adapter,
-  so check it on every adapter. To see the stored settings in the kernel log, run
+  [`tools/pulse8-config`](../../tools/pulse8-config). They're stored in the adapter,
+  so `install.sh` runs it on every install (CEC drops for a few seconds while it
+  borrows the serial port).
+
+  Autonomous mode always reads **on** while CEC is running, and that's expected. The
+  kernel driver turns it on in the adapter's working memory every time it claims a
+  logical address, and off when the adapter is unconfigured (`pulse8_cec_adap_log_addr`
+  in `drivers/media/cec/usb/pulse8/pulse8-cec.c`). It writes the EEPROM only with
+  `persistent_config=1`, which Bazzite leaves at 0. So the read can't show what's in the
+  EEPROM, and the installer saves "off" every time (first seen 2026-12-22, when the new
+  check reported it on). Auto power on, which the driver never touches, has read off
+  since 2026-12-08, and is probably what stopped the TV waking after power-off.
+
+  To see the stored settings in the kernel log at probe, run
   `sudo sh -c "echo 'module pulse8_cec +p' > /sys/kernel/debug/dynamic_debug/control"`,
   then restart `pulse8-cec-inputattach@ttyACM0`.
 - **The CEC device was missing after resume** (2026-12-09). The driver's probe timed
@@ -145,7 +157,8 @@ In the order they came up, all on scootscoot unless noted.
   `journalctl --user -u cec-guide-switch` for the Xbox button.
 - For full bus traffic in `journalctl --user -u cecd`, set `RUST_LOG=debug` on
   `cecd.service`.
-- Ask the bus directly, as your user (cecd keeps running):
+- Ask the bus directly, as your user (cecd keeps running). The adapter is usually
+  `/dev/cec0`; `cec-ctl -d /dev/cec1` if it came back renamed after a resume:
   `cec-ctl -d /dev/cec0 -S` (topology) and
   `cec-ctl -d /dev/cec0 --to 5 --give-device-power-status` (receiver).
 

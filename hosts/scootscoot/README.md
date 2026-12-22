@@ -18,8 +18,8 @@ Full hardware and software versions: [`inventory.md`](inventory.md). Regenerate 
 
 The repo's [`install.sh`](../../install.sh), run on scootscoot, installs
 [`host.conf`](host.conf) at `/etc/bazzite-console/host.conf`, then each component it
-lists. Re-run it after changing `host.conf`, after a Bazzite update with a new kernel
-(for the xone build), or after moving the repo.
+lists. Re-run it after changing `host.conf` or any installed file, and after a Bazzite update
+with a new kernel (for the xone build).
 
 ## CEC
 
@@ -33,8 +33,9 @@ lists. Re-run it after changing `host.conf`, after a Bazzite update with a new k
 The Dune, Apple TV and Sony take all three Playback logical addresses, so the PC uses
 `CEC_LOGICAL_ADDRESS=record`.
 
-The adapter's stored settings, as of 2026-12-08: autonomous mode **off**, auto power on
-**off**, device type Record, physical address 1.5.0.0.
+The adapter's stored settings, as of 2026-12-22: auto power on **off**, autonomous mode
+saved **off** (it reads on while CEC runs: see the component README), device type
+Record, physical address 1.5.0.0.
 
 ### Behavior status
 
@@ -55,5 +56,5 @@ Rows from [`BEHAVIOR.md`](../../BEHAVIOR.md), as of 2026-12-22. "How" refers to
 | C4 repeated presses | by design | 5 s cooldown; a press while another run is active is skipped |
 | X1 other source | not tested | `cec-power` re-announces only for ~30 s after a wake |
 | X2 TV off | by config, not tested | `allow_standby = false` |
-| X4 stays off | verified | Pulse-Eight autonomous mode off |
+| X4 stays off | verified | Pulse-Eight auto power on and autonomous mode off in EEPROM |
 | K1 controller reconnects | see [`pc/xbox-wireless-adapter`](../../pc/xbox-wireless-adapter/README.md#status) | upstream xone build |

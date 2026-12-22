@@ -68,7 +68,7 @@ done
 kv "xone_dongle module (stock file)" "srcversion $(modinfo -F srcversion xone_dongle 2>/dev/null)"
 if [[ -r /sys/module/xone_dongle/srcversion ]]; then
     loaded=$(cat /sys/module/xone_dongle/srcversion)
-    # hosts/*/controller's xone-override loads an upstream build instead.
+    # pc/xbox-wireless-adapter's xone-override loads an upstream build instead.
     ov=/var/lib/xone-override/$(uname -r)
     if [[ -f $ov/xone_dongle.ko && "$(modinfo -F srcversion "$ov/xone_dongle.ko" 2>/dev/null)" == "$loaded" ]]; then
         kv "xone_dongle module (loaded)" "srcversion $loaded: upstream build, commit $(cut -c1-12 "$ov/commit" 2>/dev/null) (xone-override)"

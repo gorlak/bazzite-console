@@ -4,14 +4,16 @@ Xbox Wireless Controller through the **Xbox Wireless Adapter for Windows**
 (`045e:02e6`, "XBOX ACC", rev 1.00), driven by the out-of-tree **xone** driver
 (`xone_dongle` / `xone_gip`). InputPlumber manages the controller for Steam.
 
-`install.sh` replaces Bazzite's xone with an upstream build (see **Current fix**);
-`install.sh --remove` goes back to the stock driver. Hardware and versions are in
+This component's `install.sh` (run by the repo's `install.sh` when the host lists it)
+replaces Bazzite's xone with an upstream build (see **Current fix**);
+`pc/xbox-wireless-adapter/install.sh --remove` goes back to the stock driver. Hardware and versions are in
 [scootscoot's `inventory.md`](../../hosts/scootscoot/inventory.md).
 
 ## Status
 
 Target: row K1 in [`BEHAVIOR.md`](../../BEHAVIOR.md): the controller reconnects
-after resume and never needs the dongle replugged or the controller re-paired.
+after resume and never needs the dongle replugged or the controller re-paired. On
+scootscoot:
 
 - With Bazzite's xone: about nine clean resumes once the USB hub was removed, but it
   got **stuck after a warm reboot** on 2026-12-22.
@@ -23,7 +25,7 @@ after resume and never needs the dongle replugged or the controller re-paired.
 
 After suspend/resume, or a reboot, the controller keeps dropping or never connects.
 Only unplugging the dongle and plugging it back in (sometimes re-pairing too) fixes
-it. Seen on both machines (same hub, motherboard, adapter and controller).
+it. Seen on both scootscoot and piston (same hub, motherboard, adapter and controller).
 
 ## Current fix: upstream xone build
 
@@ -43,7 +45,7 @@ runs upstream dlundqvist/xone `master`, pinned to the commit in
   the kernel's `xpad`.
 - **No automatic rebuild.** After a Bazzite update with a new kernel there's no build
   for it, so the stock driver loads (the old behaviour, bug included) until you re-run
-  `./install.sh`. A kernel never loads a module built for another kernel.
+  the installer. A kernel never loads a module built for another kernel.
 - **`xone-stock-baseline`**: Bazzite's `kmod-xone` version when the pin was chosen.
   When Bazzite ships a different one, `install.sh` prints a WARNING.
 - **SELinux:** udev's `modprobe` runs as `kmod_t`, which may only load files labelled
@@ -59,14 +61,16 @@ runs upstream dlundqvist/xone `master`, pinned to the commit in
 0.5.8, or from a `master` commit that includes #225. Watch
 [bazzite#6526](https://github.com/ublue-os/bazzite/issues/6526) and the
 [dlundqvist/xone tags](https://github.com/dlundqvist/xone/tags). Then run
-`./install.sh --remove`, delete this section and the files it describes, and test a
-warm reboot with the controller connected.
+`pc/xbox-wireless-adapter/install.sh --remove` on each host, take
+`xbox-wireless-adapter` out of their `host.conf` `COMPONENTS`, delete this component,
+and test a warm reboot with the controller connected.
 
-**To move the pin:** put a new commit in `xone-commit`, run `./install.sh`, and test.
+**To move the pin:** put a new commit in `xone-commit`, re-run the installer, and test.
 
 ### After each Bazzite update
 
-Run `./install.sh`. It builds for the new kernel and switches over; the controller
+Re-run the installer (the repo's `install.sh`, or just this component's). It builds
+for the new kernel and switches over; the controller
 drops once. If it prints a WARNING that `kmod-xone` changed, check #6526 and what the
 new version is based on, and remove the override if the fixes are in.
 
@@ -89,8 +93,8 @@ journalctl -b -k --since -30min | grep -i -E 'xone|gip|usb 5-' > ~/xone-bad.log
 - **Change:** the hub is gone. The dongle and the Logitech receiver each have their
   own **passive extension cable** to a motherboard port. The dongle is now `5-2`,
   directly on the AMD Matisse xHCI root hub (480 Mb/s).
-- After that, resumes on the stock driver were clean, but the other machine had shown
-  the problem without a hub, and the next case proved the driver was still involved.
+- After that, resumes on the stock driver were clean, but piston had shown the problem
+  without a hub, and the next case proved the driver was still involved.
 
 ### Stuck after a warm reboot (2026-12-22)
 
@@ -191,7 +195,7 @@ medusalix/xone                     original, abandoned
   dongle firmware to update from Linux.
 - The motherboard's **BIOS is 4021 (2021-08-09)**. Check ASUS's ROG STRIX X570-I
   GAMING support page (BIOS & FIRMWARE) for newer versions, since USB resume fixes
-  sometimes ship there. The other machine has the same board: compare BIOS versions.
+  sometimes ship there. piston has the same board: compare BIOS versions.
 
 ## Sources
 

@@ -3,8 +3,12 @@
 "autonomous mode" and "auto power on" settings.
 
 With those on, the adapter acts on its own when the PC isn't driving it: after
-shutdown it wakes the TV and announces the PC's input ~30s later. Neither the
-kernel driver (pulse8-cec, persistent_config=0) nor cecd changes them.
+shutdown it wakes the TV and announces the PC's input ~30s later. cecd never
+changes them, and the kernel driver (pulse8-cec) writes the EEPROM only with
+persistent_config=1. But the driver turns autonomous mode on in the adapter's
+working memory whenever it claims a logical address, and the adapter only reports
+that live value: autonomous=1 while CEC has been running is expected and says
+nothing about the EEPROM. --disable therefore always saves when it reads 1.
 
 The serial port must be free: stop the kernel driver's helper first, e.g.
   sudo systemctl stop pulse8-cec-inputattach@ttyACM0
@@ -13,8 +17,9 @@ The serial port must be free: stop the kernel driver's helper first, e.g.
   pulse8-config [/dev/ttyACM0] --disable   turn both off and save to EEPROM
 
 Protocol (libcec USBCECAdapterMessage): frame = 0xFF code params... 0xFE;
-bytes >= 0xFD are sent as 0xFD, byte-3. Writes are refused unless reads first
-match what the kernel driver reported (firmware version, both flags on).
+bytes >= 0xFD are sent as 0xFD, byte-3. Writes are refused unless the firmware is the
+version this was tested on (000c) and both flags read back as 0 or 1.
+pc/pulse-eight-cec-adapter/install.sh runs it with --disable on every install.
 """
 import os, select, sys, termios, time
 
@@ -138,6 +143,8 @@ def main():
     if s["autonomous"] == 0 and s["auto_power_on"] == 0:
         print("already off, nothing to write")
         return
+    if s["autonomous"] and not s["auto_power_on"]:
+        print("autonomous=1 is the kernel driver's live setting; saving 0 to EEPROM anyway")
     if s["firmware"] != 0x000C or s["autonomous"] not in (0, 1) or s["auto_power_on"] not in (0, 1):
         sys.exit("unexpected readback; refusing to write")
     setting(p, SET_AUTO_ENABLED, 0)

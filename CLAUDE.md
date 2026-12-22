@@ -50,8 +50,9 @@ the PC is on, what's on screen, whether the TV came on).
    - The PC's physical address (`CEC_FALLBACK_PA`), from `cec-ctl -d /dev/cec0`.
    - Which Playback logical addresses (4, 8, 11) other devices hold. All three taken
      → `CEC_LOGICAL_ADDRESS=record`.
-   - The adapter's stored settings: `tools/pulse8-config` needs the serial port free
-     and the user in `dialout` (see README "Requirements"); give the user the commands.
+   - The adapter's stored settings: `./install.sh` turns off autonomous mode and auto
+     power on (via `tools/pulse8-config --disable`). Check its output says so; autonomous mode reading 1 beforehand is normal (the kernel
+     driver sets it while CEC runs), auto power on reading 1 is not.
 4. Write `hosts/<hostname>/host.conf` and `README.md` from scootscoot's, with this
    host's topology and a behavior status table where every row starts "not tested".
 5. For each TV and receiver, add a model section to its `av/<brand>-<device>.md`, or

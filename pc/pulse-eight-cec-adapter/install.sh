@@ -40,7 +40,15 @@ install -D -m644 systemd/user/cec-guide-switch.service ~/.config/systemd/user/ce
 systemctl --user daemon-reload
 systemctl --user enable cec-guide-switch.service
 systemctl --user restart cec-guide-switch.service
-[[ -e /dev/cec0 ]] || sudo systemctl restart "pulse8-cec-inputattach@$CEC_TTY.service"
+# The adapter's own EEPROM must have autonomous mode and auto power on off, or it
+# wakes the TV by itself ~30 s after the PC powers off (BEHAVIOR.md X4). Check every
+# install, so a new or reset adapter gets fixed too. Needs the serial port, so CEC
+# drops for a few seconds while inputattach is stopped.
+sudo systemctl stop "pulse8-cec-inputattach@$CEC_TTY.service"
+if ! sudo ../../tools/pulse8-config "/dev/$CEC_TTY" --disable; then
+    echo "warning: couldn't check the adapter's autonomous mode; see tools/pulse8-config" >&2
+fi
+sudo systemctl start "pulse8-cec-inputattach@$CEC_TTY.service"
 busctl --user call com.steampowered.CecDaemon1 /com/steampowered/CecDaemon1/Daemon \
     com.steampowered.CecDaemon1.Config1 Reload 2>/dev/null || true
 echo "Installed."

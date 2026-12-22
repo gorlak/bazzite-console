@@ -2,7 +2,8 @@
 
 What every machine in this repo should do, independent of its TV, receiver or
 adapter. The `pc/` component READMEs say *how* it's achieved; each host's README says
-which rows it has verified. When adding a host, walk through every row below on the real hardware.
+which rows it has verified. When adding a host, walk through every row below on the
+real hardware.
 
 The model is a game console: the PC owns the TV and receiver while it's in use, and
 leaves them alone otherwise.
@@ -67,13 +68,17 @@ Events from other devices:
 
 ## Bringing up a new host
 
-1. `tools/inventory > hosts/<hostname>/inventory.md`.
-2. CEC adapter: check its stored settings (`tools/pulse8-config` for Pulse-Eight) and
-   turn off anything that lets it act on its own (X4).
+Claude Code can do most of this: see "Setting up a new host" in `CLAUDE.md`.
+
+1. Copy `hosts/scootscoot/` to `hosts/<hostname>/`, then
+   `tools/inventory > hosts/<hostname>/inventory.md`.
+2. CEC adapter: make sure nothing in its stored settings lets it act on its own (X4).
+   For a Pulse-Eight, the installer does this (`tools/pulse8-config --disable`).
 3. Fill in `hosts/<hostname>/host.conf`: the PC's physical address, and a logical
    address the TV and receiver actually accept (scootscoot: Playback was full, so
    Record).
 4. Find what each box needs to wake and to pick the PC's input, and note it in its
    `av/<brand>-<device>.md`. It differs by brand: the Marantz only wakes on a System
    Audio Mode Request; the LG needed a firmware update before it obeyed Standby.
-5. Walk every row above and record the result in the host's README.
+5. Run `./install.sh`, then walk every row above and record the result in the host's
+   README.
